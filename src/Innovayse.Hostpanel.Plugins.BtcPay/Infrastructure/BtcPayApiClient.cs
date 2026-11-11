@@ -20,6 +20,12 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure;
 internal sealed class BtcPayApiClient : IBtcPayApi
 {
     /// <summary>
+    /// The most bytes of one answer the client reads, 256 KiB. An invoice is a few kilobytes, so a longer answer is not
+    /// the one the call promises; it is dropped without being read to the end, for a success and a failure alike.
+    /// </summary>
+    public const int MaxResponseBytes = 262_144;
+
+    /// <summary>
     /// The media type of every request body and of the answer this plugin asks for.
     /// </summary>
     private const string JsonMediaType = "application/json";
@@ -30,14 +36,14 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     private const string TokenScheme = "token";
 
     /// <summary>
+    /// The size of one read from the answer stream, in bytes.
+    /// </summary>
+    private const int ReadChunkBytes = 8_192;
+
+    /// <summary>
     /// The longest one call may take before it counts as a transport failure.
     /// </summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
-
-    /// <summary>
-    /// How the JSON answers of BTCPay are read: property names are given on the wire records.
-    /// </summary>
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>
     /// HTTP client used for every call.
@@ -68,16 +74,15 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     }
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
     /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
     public async Task<BtcPayInvoice> CreateInvoiceAsync(
-        PaymentInstruction instruction,
-        BtcPayCurrency currency,
-        CancellationToken ct)
+        PaymentInstruction instruction, BtcPayCurrency currency, CancellationToken ct)
     {
-        var body = BtcPayRequests.CreateInvoice(instruction, currency);
+        var body = JsonSerializer.Serialize(BtcPayInvoiceDraftWire.From(instruction, currency));
         var path = BtcPayEndpoints.Invoices(_options.StoreId);
-        var text = await SendAsync(HttpMethod.Post, path, BtcPayOperations.CreateInvoice, body, ct);
-        return ReadInvoice(text, BtcPayOperations.CreateInvoice);
+        var text = await SendAsync(HttpMethod.Post, path, BtcPayOperation.CreateInvoice, body, ct);
+        return ReadInvoice(text, BtcPayOperation.CreateInvoice);
     }
 
     /// <inheritdoc/>
@@ -87,8 +92,90 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     public async Task<BtcPayInvoice> GetInvoiceAsync(string invoiceId, CancellationToken ct)
     {
         var path = BtcPayEndpoints.Invoice(_options.StoreId, invoiceId);
-        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperations.GetInvoice, null, ct);
-        return ReadInvoice(text, BtcPayOperations.GetInvoice);
+        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.GetInvoice, null, ct);
+        return ReadInvoice(text, BtcPayOperation.GetInvoice);
+    }
+
+    /// <summary>
+    /// Tells whether an answer came from the address the request was sent to. The shared HTTP client follows redirects,
+    /// so a public server could send the call on to an address inside the host's own network; the final scheme, host
+    /// and port must still be the configured server's.
+    /// </summary>
+    /// <param name="response">The answer.</param>
+    /// <param name="address">The address the request was sent to.</param>
+    /// <returns><see langword="true"/> when the answer was produced by the same scheme, host and port.</returns>
+    private static bool StaysOnServer(HttpResponseMessage response, Uri address)
+    {
+        return response.RequestMessage?.RequestUri is { IsAbsoluteUri: true } final
+            && final.Scheme == address.Scheme
+            && string.Equals(final.Host, address.Host, StringComparison.OrdinalIgnoreCase)
+            && final.Port == address.Port;
+    }
+
+    /// <summary>
+    /// Reads the body of an answer as UTF-8 text, but never more than <see cref="MaxResponseBytes"/> bytes.
+    /// </summary>
+    /// <param name="content">The body of the answer.</param>
+    /// <param name="ct">Cancellation token, including the timeout of the call.</param>
+    /// <returns>The text, or <see langword="null"/> when the body is longer than the limit.</returns>
+    private static async Task<string?> ReadCappedAsync(HttpContent content, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[ReadChunkBytes];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+        {
+            if (buffer.Length + read > MaxResponseBytes)
+            {
+                return null;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    /// <summary>
+    /// Reads the error code of a failure body.
+    /// </summary>
+    /// <param name="text">The response body text.</param>
+    /// <returns>
+    /// The code when the body is an object holding one of the right shape, otherwise <see langword="null"/>.
+    /// </returns>
+    private static string? ReadErrorCode(string text)
+    {
+        try
+        {
+            return BtcPayErrorCodes.Normalize(JsonSerializer.Deserialize<BtcPayErrorWire>(text)?.Code);
+        }
+        catch (JsonException)
+        {
+            // An HTML page, a validation list or an empty body: the status alone is reported.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads a success body into the invoice it carries.
+    /// </summary>
+    /// <param name="text">The response body text.</param>
+    /// <param name="operation">What was being done, for the error message.</param>
+    /// <returns>The invoice.</returns>
+    /// <exception cref="BtcPayApiException">The body is not the JSON the call promises.</exception>
+    private static BtcPayInvoice ReadInvoice(string text, BtcPayOperation operation)
+    {
+        try
+        {
+            var wire = JsonSerializer.Deserialize<BtcPayInvoiceWire>(text)
+                ?? throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
+            return wire.ToDomain();
+        }
+        catch (JsonException ex)
+        {
+            throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer, innerException: ex);
+        }
     }
 
     /// <summary>
@@ -103,16 +190,14 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     /// </param>
     /// <returns>The response body text.</returns>
     /// <exception cref="BtcPayApiException">
-    /// BTCPay answered with a failure status, or could not be reached in time.
+    /// BTCPay answered with a failure status, from another address or with too long a body, or could not be reached in
+    /// time.
     /// </exception>
     private async Task<string> SendAsync(
-        HttpMethod method,
-        string path,
-        string operation,
-        string? jsonBody,
-        CancellationToken ct)
+        HttpMethod method, string path, BtcPayOperation operation, string? jsonBody, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(method, new Uri(_options.ServerAddress + path));
+        var address = new Uri(_options.ServerAddress + path);
+        using var request = new HttpRequestMessage(method, address);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(JsonMediaType));
         request.Headers.Authorization = new AuthenticationHeaderValue(TokenScheme, _options.ApiKey);
         if (jsonBody is not null)
@@ -124,8 +209,23 @@ internal sealed class BtcPayApiClient : IBtcPayApi
         timeout.CancelAfter(RequestTimeout);
         try
         {
-            using var response = await _http.SendAsync(request, timeout.Token);
-            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            using var response = await _http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (!StaysOnServer(response, address))
+            {
+                _logger.LogWarning(
+                    "BTCPay {Operation} was answered from another address, so the answer was dropped", operation);
+                throw new BtcPayApiException(operation, BtcPayFailureKind.Redirected);
+            }
+
+            var text = await ReadCappedAsync(response.Content, timeout.Token);
+            if (text is null)
+            {
+                _logger.LogWarning(
+                    "BTCPay {Operation} answered with more than {MaxBytes} bytes", operation, MaxResponseBytes);
+                throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer, (int)response.StatusCode);
+            }
+
             if (response.IsSuccessStatusCode)
             {
                 return text;
@@ -155,56 +255,19 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     /// <param name="status">The HTTP status.</param>
     /// <param name="text">The response body text; read for the one safe field and discarded.</param>
     /// <returns>The exception.</returns>
-    private BtcPayApiException Failure(string operation, HttpStatusCode status, string text)
+    private BtcPayApiException Failure(BtcPayOperation operation, HttpStatusCode status, string text)
     {
         var code = ReadErrorCode(text);
         _logger.LogWarning("BTCPay {Operation} answered HTTP {Status} {ErrorCode}", operation, (int)status, code);
 
         var unknownInvoice = status == HttpStatusCode.NotFound
-            && operation == BtcPayOperations.GetInvoice
+            && operation == BtcPayOperation.GetInvoice
             && code == BtcPayErrorCodes.InvoiceNotFound;
-        var kind = unknownInvoice ? BtcPayFailureKind.InvoiceNotFound : BtcPayFailureKind.Refused;
-        return new BtcPayApiException(operation, kind, (int)status, code);
-    }
+        if (unknownInvoice)
+        {
+            return new BtcPayApiException(operation, BtcPayFailureKind.InvoiceNotFound, (int)status, code);
+        }
 
-    /// <summary>
-    /// Reads the error code of a failure body.
-    /// </summary>
-    /// <param name="text">The response body text.</param>
-    /// <returns>
-    /// The code when the body is an object holding one of the right shape, otherwise <see langword="null"/>.
-    /// </returns>
-    private static string? ReadErrorCode(string text)
-    {
-        try
-        {
-            return BtcPayErrorCodes.Normalize(JsonSerializer.Deserialize<BtcPayErrorWire>(text, JsonOptions)?.Code);
-        }
-        catch (JsonException)
-        {
-            // An HTML page, a validation list or an empty body: the status alone is reported.
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Reads a success body into the invoice it carries.
-    /// </summary>
-    /// <param name="text">The response body text.</param>
-    /// <param name="operation">What was being done, for the error message.</param>
-    /// <returns>The invoice.</returns>
-    /// <exception cref="BtcPayApiException">The body is not the JSON the call promises.</exception>
-    private static BtcPayInvoice ReadInvoice(string text, string operation)
-    {
-        try
-        {
-            var wire = JsonSerializer.Deserialize<BtcPayInvoiceWire>(text, JsonOptions)
-                ?? throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
-            return wire.ToDomain();
-        }
-        catch (JsonException ex)
-        {
-            throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer, innerException: ex);
-        }
+        return new BtcPayApiException(operation, BtcPayFailureKind.Refused, (int)status, code);
     }
 }

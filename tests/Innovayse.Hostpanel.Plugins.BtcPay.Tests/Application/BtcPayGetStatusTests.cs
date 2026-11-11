@@ -15,6 +15,21 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Application;
 public sealed class BtcPayGetStatusTests
 {
     /// <summary>
+    /// A part of the warning for a settled answer that is not trusted, and of no other warning.
+    /// </summary>
+    private const string UnusableAnswerText = "does not match the request";
+
+    /// <summary>
+    /// A part of the warning for money that arrived for a declined invoice, and of no other warning.
+    /// </summary>
+    private const string FundsOnDeclinedText = "money arrived for it";
+
+    /// <summary>
+    /// A part of the warning for a settlement the merchant marked by hand, and of no other warning.
+    /// </summary>
+    private const string SettledByHandText = "marked it so";
+
+    /// <summary>
     /// Sets up the harness so the server answers the read of the canned invoice, then reads it through the gateway.
     /// </summary>
     /// <param name="harness">The harness.</param>
@@ -27,17 +42,39 @@ public sealed class BtcPayGetStatusTests
     }
 
     /// <summary>
+    /// Asserts that exactly one warning was written, that it names the invoice and not the key, and that it is the
+    /// warning for the expected concern: its distinguishing text is in it and the text of the other two is not.
+    /// </summary>
+    /// <param name="harness">The harness whose logger is read.</param>
+    /// <param name="expectedText">The distinguishing text of the expected warning.</param>
+    private static void AssertOneWarning(GatewayHarness harness, string expectedText)
+    {
+        var warning = Assert.Single(harness.Logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains(BtcPaySamples.InvoiceId, warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.ApiKey, warning.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedText, warning.Message, StringComparison.Ordinal);
+        foreach (var other in new[] { UnusableAnswerText, FundsOnDeclinedText, SettledByHandText })
+        {
+            if (other != expectedText)
+            {
+                Assert.DoesNotContain(other, warning.Message, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    /// <summary>
     /// A settled invoice is paid with the invoice id, the fiat price to the minor unit and the numeric currency the
-    /// host compares with its invoice, whether it was paid in time, late, over or marked by the merchant.
+    /// host compares with its invoice, whether it was paid in time, late or over, and nothing is logged.
     /// </summary>
     /// <param name="additional">The additional status word.</param>
+    /// <param name="expectedRaw">The raw status the host gets.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData("None")]
-    [InlineData("PaidLate")]
-    [InlineData("PaidOver")]
-    [InlineData("Marked")]
-    public async Task GetStatusAsync_SettledInvoice_ReportsPaidWithTheFiatPrice(string additional)
+    [InlineData("None", "Settled")]
+    [InlineData("PaidLate", "Settled/PaidLate")]
+    [InlineData("PaidOver", "Settled/PaidOver")]
+    public async Task GetStatusAsync_SettledInvoice_ReportsPaidWithTheFiatPrice(string additional, string expectedRaw)
     {
         var harness = new GatewayHarness();
 
@@ -47,8 +84,68 @@ public sealed class BtcPayGetStatusTests
         Assert.Equal(BtcPaySamples.InvoiceId, result.TransactionId);
         Assert.Equal(1050, result.AmountMinor);
         Assert.Equal("840", result.Currency);
-        Assert.Equal(additional == "None" ? "Settled" : "Settled/" + additional, result.RawStatus);
+        Assert.Equal(expectedRaw, result.RawStatus);
         Assert.Empty(harness.Logger.Entries);
+    }
+
+    /// <summary>
+    /// A settlement the merchant marked by hand is deliberately accepted as paid for the full invoice price, and a
+    /// warning says so, because no coins need have arrived.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetStatusAsync_SettledInvoiceMarkedByTheMerchant_ReportsPaidAndWarns()
+    {
+        var harness = new GatewayHarness();
+
+        var result = await ReadAsync(harness, BtcPaySamples.Invoice(additionalStatus: "Marked"));
+
+        Assert.Equal(GatewayPaymentState.Paid, result.State);
+        Assert.Equal(BtcPaySamples.InvoiceId, result.TransactionId);
+        Assert.Equal(1050, result.AmountMinor);
+        Assert.Equal("840", result.Currency);
+        Assert.Equal("Settled/Marked", result.RawStatus);
+        AssertOneWarning(harness, SettledByHandText);
+    }
+
+    /// <summary>
+    /// A status word in another case, or padded, is not a status BTCPay writes: even a complete, matching answer with
+    /// it stays pending, nothing is credited and nothing is logged.
+    /// </summary>
+    /// <param name="status">The status word.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("settled")]
+    [InlineData("SETTLED")]
+    [InlineData("Settled ")]
+    public async Task GetStatusAsync_StatusWordInAnotherCase_IsNotSettled(string status)
+    {
+        var harness = new GatewayHarness();
+
+        var result = await ReadAsync(harness, BtcPaySamples.Invoice(status));
+
+        Assert.Equal(GatewayPaymentState.Pending, result.State);
+        Assert.Null(result.TransactionId);
+        Assert.Null(result.AmountMinor);
+        Assert.Null(result.Currency);
+        Assert.Equal("Unknown", result.RawStatus);
+        Assert.Empty(harness.Logger.Entries);
+    }
+
+    /// <summary>
+    /// Free text in a status word never reaches the host: the raw status is built from the names of the members that
+    /// were read, so unknown words show as <c>Unknown</c>.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetStatusAsync_HostileStatusText_NeverReachesTheHost()
+    {
+        var harness = new GatewayHarness();
+
+        var result = await ReadAsync(harness, BtcPaySamples.Invoice("<script>alert(1)</script>", "<b>x</b>"));
+
+        Assert.Equal(GatewayPaymentState.Pending, result.State);
+        Assert.Equal("Unknown/Unknown", result.RawStatus);
     }
 
     /// <summary>
@@ -101,39 +198,46 @@ public sealed class BtcPayGetStatusTests
 
     /// <summary>
     /// An invoice that is open, being confirmed or in a state nobody knows is pending, and an unknown word is never
-    /// paid.
+    /// paid and shows as <c>Unknown</c> in the raw status.
     /// </summary>
     /// <param name="status">The status word.</param>
+    /// <param name="expectedRaw">The raw status the host gets.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData("New")]
-    [InlineData("Processing")]
-    [InlineData("Paid")]
-    [InlineData("something_new")]
-    [InlineData("")]
-    public async Task GetStatusAsync_OpenInvoice_ReportsPending(string status)
+    [InlineData("New", "New")]
+    [InlineData("Processing", "Processing")]
+    [InlineData("Paid", "Unknown")]
+    [InlineData("something_new", "Unknown")]
+    [InlineData("", "Unknown")]
+    public async Task GetStatusAsync_OpenInvoice_ReportsPending(string status, string expectedRaw)
     {
         var harness = new GatewayHarness();
 
         var result = await ReadAsync(harness, BtcPaySamples.Invoice(status));
 
         Assert.Equal(GatewayPaymentState.Pending, result.State);
+        Assert.Equal(expectedRaw, result.RawStatus);
         Assert.Null(result.TransactionId);
         Assert.Null(result.AmountMinor);
         Assert.Empty(harness.Logger.Entries);
     }
 
     /// <summary>
-    /// A settlement that BTCPay itself marks as partial or invalid, or words in a way nobody knows, is never paid: it
-    /// stays pending and a warning is logged.
+    /// A settlement that BTCPay itself marks as partial or invalid, or words in a way nobody knows or in another case,
+    /// is never paid: it stays pending, the raw status shows an unknown word as <c>Unknown</c>, and a warning says the
+    /// answer is not trusted.
     /// </summary>
     /// <param name="additional">The additional status word.</param>
+    /// <param name="expectedRaw">The raw status the host gets.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData("PaidPartial")]
-    [InlineData("Invalid")]
-    [InlineData("Surprise")]
-    public async Task GetStatusAsync_SettledInvoiceWithContradictingStatus_KeepsPendingAndWarns(string additional)
+    [InlineData("PaidPartial", "Settled/PaidPartial")]
+    [InlineData("Invalid", "Settled/Invalid")]
+    [InlineData("Surprise", "Settled/Unknown")]
+    [InlineData("paidlate", "Settled/Unknown")]
+    [InlineData("<script>alert(1)</script>", "Settled/Unknown")]
+    public async Task GetStatusAsync_SettledInvoiceWithContradictingStatus_KeepsPendingAndWarns(
+        string additional, string expectedRaw)
     {
         var harness = new GatewayHarness();
 
@@ -143,9 +247,8 @@ public sealed class BtcPayGetStatusTests
         Assert.Null(result.TransactionId);
         Assert.Null(result.AmountMinor);
         Assert.Null(result.Currency);
-        var warning = Assert.Single(harness.Logger.Entries);
-        Assert.Equal(LogLevel.Warning, warning.Level);
-        Assert.Contains(BtcPaySamples.InvoiceId, warning.Message, StringComparison.Ordinal);
+        Assert.Equal(expectedRaw, result.RawStatus);
+        AssertOneWarning(harness, UnusableAnswerText);
     }
 
     /// <summary>
@@ -173,9 +276,7 @@ public sealed class BtcPayGetStatusTests
     [InlineData("10.50", "USD", null)]
     [InlineData("10.50", "USD", "InvoiceOther")]
     public async Task GetStatusAsync_UnusableSettledAnswer_KeepsPendingAndWarns(
-        string? amount,
-        string? currency,
-        string? id)
+        string? amount, string? currency, string? id)
     {
         var harness = new GatewayHarness();
 
@@ -185,10 +286,8 @@ public sealed class BtcPayGetStatusTests
         Assert.Null(result.TransactionId);
         Assert.Null(result.AmountMinor);
         Assert.Null(result.Currency);
-        var warning = Assert.Single(harness.Logger.Entries);
-        Assert.Equal(LogLevel.Warning, warning.Level);
-        Assert.Contains(BtcPaySamples.InvoiceId, warning.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(GatewayHarness.ApiKey, warning.Message, StringComparison.Ordinal);
+        Assert.Equal("Settled", result.RawStatus);
+        AssertOneWarning(harness, UnusableAnswerText);
     }
 
     /// <summary>
@@ -196,19 +295,22 @@ public sealed class BtcPayGetStatusTests
     /// </summary>
     /// <param name="status">The status word.</param>
     /// <param name="additional">The additional status word.</param>
+    /// <param name="expectedRaw">The raw status the host gets.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData("Expired", "None")]
-    [InlineData("Expired", "Marked")]
-    [InlineData("Invalid", "None")]
-    [InlineData("Invalid", "Marked")]
-    public async Task GetStatusAsync_ExpiredOrInvalidInvoice_ReportsDeclined(string status, string additional)
+    [InlineData("Expired", "None", "Expired")]
+    [InlineData("Expired", "Marked", "Expired/Marked")]
+    [InlineData("Invalid", "None", "Invalid")]
+    [InlineData("Invalid", "Marked", "Invalid/Marked")]
+    public async Task GetStatusAsync_ExpiredOrInvalidInvoice_ReportsDeclined(
+        string status, string additional, string expectedRaw)
     {
         var harness = new GatewayHarness();
 
         var result = await ReadAsync(harness, BtcPaySamples.Invoice(status, additional));
 
         Assert.Equal(GatewayPaymentState.Declined, result.State);
+        Assert.Equal(expectedRaw, result.RawStatus);
         Assert.Null(result.TransactionId);
         Assert.Null(result.AmountMinor);
         Assert.Empty(harness.Logger.Entries);
@@ -220,24 +322,22 @@ public sealed class BtcPayGetStatusTests
     /// </summary>
     /// <param name="status">The status word.</param>
     /// <param name="additional">The additional status word.</param>
+    /// <param name="expectedRaw">The raw status the host gets.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData("Expired", "PaidPartial")]
-    [InlineData("Expired", "PaidLate")]
-    [InlineData("Invalid", "PaidPartial")]
+    [InlineData("Expired", "PaidPartial", "Expired/PaidPartial")]
+    [InlineData("Expired", "PaidLate", "Expired/PaidLate")]
+    [InlineData("Invalid", "PaidPartial", "Invalid/PaidPartial")]
     public async Task GetStatusAsync_DeclinedInvoiceWithMoneyReceived_ReportsDeclinedAndWarns(
-        string status,
-        string additional)
+        string status, string additional, string expectedRaw)
     {
         var harness = new GatewayHarness();
 
         var result = await ReadAsync(harness, BtcPaySamples.Invoice(status, additional));
 
         Assert.Equal(GatewayPaymentState.Declined, result.State);
-        Assert.Equal(status + "/" + additional, result.RawStatus);
-        var warning = Assert.Single(harness.Logger.Entries);
-        Assert.Equal(LogLevel.Warning, warning.Level);
-        Assert.Contains(BtcPaySamples.InvoiceId, warning.Message, StringComparison.Ordinal);
+        Assert.Equal(expectedRaw, result.RawStatus);
+        AssertOneWarning(harness, FundsOnDeclinedText);
     }
 
     /// <summary>
@@ -249,9 +349,7 @@ public sealed class BtcPayGetStatusTests
     {
         var harness = new GatewayHarness();
         harness.Handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.NotFound,
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.NotFound,
             BtcPaySamples.Error("invoice-not-found"));
 
         var result = await harness.Gateway.GetStatusAsync(BtcPaySamples.InvoiceId, CancellationToken.None);
@@ -270,10 +368,7 @@ public sealed class BtcPayGetStatusTests
     {
         var harness = new GatewayHarness();
         harness.Handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.NotFound,
-            BtcPaySamples.Error("store-not-found"));
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.NotFound, BtcPaySamples.Error("store-not-found"));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(
             () => harness.Gateway.GetStatusAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
@@ -291,9 +386,7 @@ public sealed class BtcPayGetStatusTests
     {
         var harness = new GatewayHarness();
         harness.Handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.InternalServerError,
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.InternalServerError,
             BtcPaySamples.Error("internal-error"));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(

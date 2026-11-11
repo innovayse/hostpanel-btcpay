@@ -2,7 +2,7 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
 
 /// <summary>
 /// The status of a BTCPay invoice as the Greenfield API words it: <c>New</c>, <c>Processing</c>, <c>Expired</c>,
-/// <c>Invalid</c> and <c>Settled</c>. Read with <see cref="BtcPayWire.Parse{TEnum}"/>. Values start at 1.
+/// <c>Invalid</c> and <c>Settled</c>. Read with <see cref="BtcPayStatusWords.ReadInvoiceStatus"/>. Values start at 1.
 /// </summary>
 internal enum BtcPayInvoiceStatus
 {

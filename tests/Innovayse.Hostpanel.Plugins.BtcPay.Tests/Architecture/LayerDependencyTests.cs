@@ -49,10 +49,7 @@ public sealed class LayerDependencyTests
     public void Domain_Types_DoNotReferenceHttpConfigurationOrLogging()
     {
         var offences = Offences(
-            TypesIn("Domain"),
-            "System.Net.Http",
-            "Microsoft.Extensions.Configuration",
-            "Microsoft.Extensions.Logging");
+            TypesIn("Domain"), "System.Net.Http", "Microsoft.Extensions.Configuration", "Microsoft.Extensions.Logging");
 
         Assert.Empty(offences);
     }

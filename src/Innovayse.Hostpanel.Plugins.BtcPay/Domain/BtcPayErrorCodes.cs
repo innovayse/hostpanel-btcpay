@@ -17,16 +17,6 @@ internal static class BtcPayErrorCodes
     private const int MaxLength = 64;
 
     /// <summary>
-    /// The hyphen a code may contain.
-    /// </summary>
-    private const char Hyphen = '-';
-
-    /// <summary>
-    /// The underscore a code may contain.
-    /// </summary>
-    private const char Underscore = '_';
-
-    /// <summary>
     /// Keeps a code only when it has the shape of one, so text a server chose freely never reaches a log line.
     /// </summary>
     /// <param name="code">The code as the answer carried it; may be <see langword="null"/>.</param>
@@ -38,7 +28,8 @@ internal static class BtcPayErrorCodes
     {
         var shaped = !string.IsNullOrEmpty(code)
             && code.Length <= MaxLength
-            && code.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is Hyphen or Underscore);
+            && code.All(
+                c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || BtcPayCharacters.IsHyphenOrUnderscore(c));
         return shaped ? code : null;
     }
 }

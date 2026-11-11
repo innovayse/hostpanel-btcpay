@@ -19,13 +19,17 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests;
 public sealed class PluginManifestTests
 {
     /// <summary>
-    /// The SHA-256 of the official logo, taken from the file BTCPay publishes at the source named in the readme.
-    /// The text hashed is, joined by a line feed in file order, one line per <c>style</c>, <c>path</c>,
-    /// <c>polygon</c> and <c>rect</c> element: its local name, its attributes sorted by name as <c>name=value</c>
-    /// pairs joined by a semicolon, and, for the <c>style</c> element only, its text. The ids and the title are not
-    /// part of it.
+    /// The SHA-256 of the official logo, taken from the file BTCPay publishes at the source named in the readme. The
+    /// text hashed is, joined by a line feed in file order, one line per <c>style</c>, <c>path</c>, <c>polygon</c> and
+    /// <c>rect</c> element: its local name, its attributes sorted by name as <c>name=value</c> pairs joined by a
+    /// semicolon, and, for the <c>style</c> element only, its text. The ids and the title are not part of it.
     /// </summary>
     private const string OfficialLogoDigest = "ccf164e23ba2cca152c56c51c68d6d35ceabd372a82cefe956149b5a171eafe7";
+
+    /// <summary>
+    /// The longest plugin id the host accepts, in characters.
+    /// </summary>
+    private const int MaxPluginIdLength = 64;
 
     /// <summary>
     /// The elements that make up the logo's shapes and colours.
@@ -85,14 +89,15 @@ public sealed class PluginManifestTests
         Assert.Equal(2, manifest.ManifestVersion);
         Assert.Equal(PluginType.Payment, manifest.Type);
         Assert.Equal(BtcPayPaymentGateway.PluginId, manifest.Id);
-        Assert.Matches("^[a-z0-9-]{1,64}$", manifest.Id);
+        Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", manifest.Id);
+        Assert.InRange(manifest.Id.Length, 1, MaxPluginIdLength);
         Assert.Equal("1.0", manifest.SdkVersion);
         Assert.True(manifest.ShowInIntegrations);
     }
 
     /// <summary>
-    /// The plugin declares no capability, no route and no external origin: settlement is the host polling the
-    /// status, so there is nothing to forward and no page to embed.
+    /// The plugin declares no capability, no route and no external origin: settlement is the host polling the status,
+    /// so there is nothing to forward and no page to embed.
     /// </summary>
     [Fact]
     public void Manifest_Routes_AreNoneAndNoCapabilityOrOriginIsDeclared()
@@ -300,8 +305,8 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The manifest names an icon inside the package, a hex colour for the fallback block, and the icon file ships
-    /// and is a plain SVG: an <c>svg</c> root, no script, no event handler and no reference outside the document.
+    /// The manifest names an icon inside the package, a hex colour for the fallback block, and the icon file ships and
+    /// is a plain SVG: an <c>svg</c> root, no script, no event handler and no reference outside the document.
     /// </summary>
     [Fact]
     public void Manifest_Icon_IsAPlainSvgInsideThePackage()

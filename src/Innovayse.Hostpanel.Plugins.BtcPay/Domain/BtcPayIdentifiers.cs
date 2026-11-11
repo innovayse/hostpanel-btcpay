@@ -15,16 +15,6 @@ internal static class BtcPayIdentifiers
     public const int MaxLength = 100;
 
     /// <summary>
-    /// The hyphen an id may contain.
-    /// </summary>
-    private const char Hyphen = '-';
-
-    /// <summary>
-    /// The underscore an id may contain.
-    /// </summary>
-    private const char Underscore = '_';
-
-    /// <summary>
     /// Tells whether an id is non-empty, not longer than <see cref="MaxLength"/> and made of ASCII letters, digits,
     /// hyphens and underscores only.
     /// </summary>
@@ -34,6 +24,6 @@ internal static class BtcPayIdentifiers
     {
         return !string.IsNullOrEmpty(id)
             && id.Length <= MaxLength
-            && id.All(c => char.IsAsciiLetterOrDigit(c) || c is Hyphen or Underscore);
+            && id.All(c => char.IsAsciiLetterOrDigit(c) || BtcPayCharacters.IsHyphenOrUnderscore(c));
     }
 }

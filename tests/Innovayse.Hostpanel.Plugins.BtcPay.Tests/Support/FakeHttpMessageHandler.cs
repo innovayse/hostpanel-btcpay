@@ -32,6 +32,20 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     }
 
     /// <summary>
+    /// Sets up a reply that reaches the plugin as if a redirect had led from the route to another address: the answer
+    /// is the same, but the request it belongs to is the one for <paramref name="finalAddress"/>.
+    /// </summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="finalAddress">The address the answer finally comes from.</param>
+    /// <param name="status">The status to answer.</param>
+    /// <param name="body">The body to answer.</param>
+    public void ReplyFrom(HttpMethod method, string path, Uri finalAddress, HttpStatusCode status, string body)
+    {
+        Enqueue(method, path, new FakeReply(status, body, From: finalAddress));
+    }
+
+    /// <summary>
     /// Sets up a route that fails the way a broken connection or a timeout does, by throwing instead of answering.
     /// </summary>
     /// <param name="method">The HTTP method of the route.</param>
@@ -49,14 +63,13 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The canned response.</returns>
     protected override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
+        HttpRequestMessage request, CancellationToken cancellationToken)
     {
         // A real handler stops for a token that is already cancelled; the fake does the same so cancellation can be
         // tested.
         cancellationToken.ThrowIfCancellationRequested();
         var uri = request.RequestUri ?? throw new InvalidOperationException("The request has no address.");
-        var contentHeaders = request.Content?.Headers ?? Enumerable.Empty<KeyValuePair<string, IEnumerable<string>>>();
+        var contentHeaders = request.Content?.Headers.AsEnumerable() ?? [];
         var headers = request.Headers.Concat(contentHeaders)
             .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -77,6 +90,7 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         return new HttpResponseMessage(reply.Status)
         {
             Content = new StringContent(reply.Body, Encoding.UTF8, "application/json"),
+            RequestMessage = reply.From is null ? request : new HttpRequestMessage(request.Method, reply.From),
         };
     }
 

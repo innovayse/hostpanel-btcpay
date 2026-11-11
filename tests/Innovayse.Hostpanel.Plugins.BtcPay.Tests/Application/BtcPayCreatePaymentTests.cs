@@ -1,8 +1,9 @@
 using System.Net;
 using System.Text.Json;
 using Hostpanel.Sdk.Plugins.Payment;
-using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure;
+using Innovayse.Hostpanel.Plugins.BtcPay.Domain;
 using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Configuration;
+using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Dtos;
 using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.BtcPay.Tests.Support;
 
@@ -13,6 +14,11 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Application;
 /// </summary>
 public sealed class BtcPayCreatePaymentTests
 {
+    /// <summary>
+    /// The part of the refusal message that says the checkout link does not open the invoice.
+    /// </summary>
+    private const string CheckoutLinkRefusal = "the checkout link does not open the invoice";
+
     /// <summary>
     /// A payment of 10.50 in the harness currency, the one most tests start.
     /// </summary>
@@ -83,8 +89,7 @@ public sealed class BtcPayCreatePaymentTests
         Assert.Equal("ORD-1001", root.GetProperty("metadata").GetProperty("orderId").GetString());
         Assert.Equal("Hosting, one month", root.GetProperty("metadata").GetProperty("itemDesc").GetString());
         Assert.Equal(
-            "https://panel.example.com/return",
-            root.GetProperty("checkout").GetProperty("redirectURL").GetString());
+            "https://panel.example.com/return", root.GetProperty("checkout").GetProperty("redirectURL").GetString());
     }
 
     /// <summary>
@@ -150,14 +155,14 @@ public sealed class BtcPayCreatePaymentTests
     {
         var harness = new GatewayHarness();
         ReplyWithInvoice(harness, BtcPaySamples.Invoice("New"));
-        var description = new string('a', BtcPayRequests.MaxDescriptionLength - 1) + "\uD83D\uDE00" + "tail";
+        var description = new string('a', BtcPayInvoiceDraftWire.MaxDescriptionLength - 1) + "\uD83D\uDE00" + "tail";
 
         var instruction = Instruction with { Description = description };
         await harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None);
 
         using var body = SentBody(harness);
         var sent = body.RootElement.GetProperty("metadata").GetProperty("itemDesc").GetString();
-        Assert.Equal(new string('a', BtcPayRequests.MaxDescriptionLength - 1), sent);
+        Assert.Equal(new string('a', BtcPayInvoiceDraftWire.MaxDescriptionLength - 1), sent);
     }
 
     /// <summary>
@@ -170,9 +175,7 @@ public sealed class BtcPayCreatePaymentTests
         var harness = new GatewayHarness(
             new Dictionary<string, string?> { [BtcPayConfigKeys.ServerUrl] = "https://example.com/btcpay/" });
         harness.Handler.Reply(
-            HttpMethod.Post,
-            "/btcpay" + BtcPaySamples.InvoicesPath,
-            HttpStatusCode.OK,
+            HttpMethod.Post, "/btcpay" + BtcPaySamples.InvoicesPath, HttpStatusCode.OK,
             BtcPaySamples.Invoice("New", checkoutLink: "https://example.com/btcpay/i/" + BtcPaySamples.InvoiceId));
 
         var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
@@ -202,23 +205,34 @@ public sealed class BtcPayCreatePaymentTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
             () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
 
+        Assert.Contains(CheckoutLinkRefusal, error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(GatewayHarness.ApiKey, error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// An invoice id that could change a request path later is refused at once, before the payer is sent anywhere.
+    /// An invoice id outside the shape BTCPay writes is refused at once, before the payer is sent anywhere, even when
+    /// the checkout link names exactly that id on the configured server. The link is shown to pass the link check
+    /// first, so only the shape of the id can be the reason.
     /// </summary>
+    /// <param name="id">An invoice id with a character outside letters, digits, hyphens and underscores.</param>
+    /// <param name="segment">The path segment that names the id in the checkout link.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
-    [Fact]
-    public async Task CreatePaymentAsync_InvoiceIdWithPathCharacters_IsRefused()
+    [Theory]
+    [InlineData("Invoice Abc", "Invoice%20Abc")]
+    [InlineData("Invoice.Abc", "Invoice.Abc")]
+    [InlineData("Invoice~Abc", "Invoice~Abc")]
+    public async Task CreatePaymentAsync_InvoiceIdOutsideTheIdShape_IsRefusedEvenWhenTheLinkOpensIt(
+        string id, string segment)
     {
+        var link = BtcPaySamples.ServerUrl + "/i/" + segment;
+        Assert.True(BtcPayCheckoutLinks.Opens(link, BtcPaySamples.ServerUrl, id));
         var harness = new GatewayHarness();
-        ReplyWithInvoice(
-            harness,
-            BtcPaySamples.Invoice("New", id: "../other", checkoutLink: "https://pay.example.com/i/other"));
+        ReplyWithInvoice(harness, BtcPaySamples.Invoice("New", id: id, checkoutLink: link));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
             () => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+
+        Assert.Contains(CheckoutLinkRefusal, error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -250,9 +264,7 @@ public sealed class BtcPayCreatePaymentTests
     {
         var harness = new GatewayHarness();
         harness.Handler.Reply(
-            HttpMethod.Post,
-            BtcPaySamples.InvoicesPath,
-            HttpStatusCode.BadRequest,
+            HttpMethod.Post, BtcPaySamples.InvoicesPath, HttpStatusCode.BadRequest,
             BtcPaySamples.Error("validation-failed", "secret-body-text " + GatewayHarness.ApiKey));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(

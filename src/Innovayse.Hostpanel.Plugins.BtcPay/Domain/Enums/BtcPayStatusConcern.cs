@@ -1,8 +1,8 @@
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
 
 /// <summary>
-/// Something an invoice read shows that the operator should hear about, beyond the status handed to the host.
-/// Values start at 1.
+/// Something an invoice read shows that the operator should hear about, beyond the status handed to the host. Values
+/// start at 1.
 /// </summary>
 internal enum BtcPayStatusConcern
 {
@@ -22,4 +22,10 @@ internal enum BtcPayStatusConcern
     /// in BTCPay by hand.
     /// </summary>
     FundsOnDeclinedInvoice = 3,
+
+    /// <summary>
+    /// The invoice is settled because the merchant marked it so in BTCPay, not because coins arrived, and it was
+    /// reported paid for the full invoice price.
+    /// </summary>
+    SettledByHand = 4,
 }

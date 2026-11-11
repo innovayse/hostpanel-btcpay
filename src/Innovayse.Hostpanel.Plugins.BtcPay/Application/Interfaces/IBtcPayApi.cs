@@ -16,10 +16,9 @@ internal interface IBtcPayApi
     /// <param name="currency">The fiat currency to price the invoice in.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The created invoice.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
     Task<BtcPayInvoice> CreateInvoiceAsync(
-        PaymentInstruction instruction,
-        BtcPayCurrency currency,
-        CancellationToken ct);
+        PaymentInstruction instruction, BtcPayCurrency currency, CancellationToken ct);
 
     /// <summary>
     /// Reads an invoice.

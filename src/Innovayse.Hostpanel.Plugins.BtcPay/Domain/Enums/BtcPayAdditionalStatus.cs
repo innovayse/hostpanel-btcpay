@@ -2,7 +2,7 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
 
 /// <summary>
 /// The extra word BTCPay adds to an invoice status, <c>additionalStatus</c>. It says how the payment differs from the
-/// plain case. Read with <see cref="BtcPayWire.Parse{TEnum}"/>. Values start at 1.
+/// plain case. Read with <see cref="BtcPayStatusWords.ReadAdditionalStatus"/>. Values start at 1.
 /// </summary>
 internal enum BtcPayAdditionalStatus
 {

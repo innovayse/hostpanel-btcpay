@@ -3,27 +3,25 @@ using Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Exceptions;
 
 /// <summary>
-/// A call to BTCPay failed: the server refused it, answered with something unreadable, did not know the invoice or did
-/// not answer. The message names the operation, the kind of failure, the HTTP status and the server's error code, and
-/// nothing else: no response body, no credential and no payer data.
+/// A call to BTCPay failed: the server refused it, answered with something unreadable or from another address, did not
+/// know the invoice or did not answer. The message names the operation, the kind of failure, the HTTP status and the
+/// server's error code, and nothing else: no response body, no credential and no payer data.
 /// </summary>
 internal sealed class BtcPayApiException : Exception
 {
     /// <summary>
     /// Initializes the exception.
     /// </summary>
-    /// <param name="operation">What was being done, for example <c>create invoice</c>.</param>
+    /// <param name="operation">What was being done.</param>
     /// <param name="kind">Why the call failed.</param>
     /// <param name="httpStatus">The HTTP status, or zero when there was none.</param>
     /// <param name="errorCode">
     /// BTCPay's error code, or <see langword="null"/> when it gave none or an unusable one.
     /// </param>
     /// <param name="innerException">The exception that caused the failure, if any.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a defined member.</exception>
     public BtcPayApiException(
-        string operation,
-        BtcPayFailureKind kind,
-        int httpStatus = 0,
-        string? errorCode = null,
+        BtcPayOperation operation, BtcPayFailureKind kind, int httpStatus = 0, string? errorCode = null,
         Exception? innerException = null)
         : base(BuildMessage(operation, kind, httpStatus, errorCode), innerException)
     {
@@ -55,14 +53,17 @@ internal sealed class BtcPayApiException : Exception
     /// <param name="httpStatus">The HTTP status, or zero.</param>
     /// <param name="errorCode">BTCPay's error code, or <see langword="null"/>.</param>
     /// <returns>The message.</returns>
-    private static string BuildMessage(string operation, BtcPayFailureKind kind, int httpStatus, string? errorCode)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a defined member.</exception>
+    private static string BuildMessage(
+        BtcPayOperation operation, BtcPayFailureKind kind, int httpStatus, string? errorCode)
     {
         var reason = kind switch
         {
             BtcPayFailureKind.Transport => "no usable response",
             BtcPayFailureKind.Refused or BtcPayFailureKind.InvoiceNotFound => $"HTTP {httpStatus}",
             BtcPayFailureKind.UnreadableAnswer => "unreadable answer",
-            _ => "unknown failure",
+            BtcPayFailureKind.Redirected => "answered from another address",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The failure kind has no message."),
         };
         var code = string.IsNullOrEmpty(errorCode) ? string.Empty : $" {errorCode}";
         return $"BTCPay {operation} failed: {reason}{code}.";

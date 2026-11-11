@@ -18,28 +18,32 @@ internal static class BtcPayServerUrls
     private const char LabelSeparator = '.';
 
     /// <summary>
-    /// The character that ends a path segment.
-    /// </summary>
-    private const char PathSeparator = '/';
-
-    /// <summary>
-    /// Name endings that only mean something inside a network: loopback, multicast DNS, internal and home networks.
+    /// Name endings that only mean something inside a network or nowhere at all: loopback, multicast DNS, internal and
+    /// home networks, and the names the standards keep for documentation and tests (<c>.test</c>, <c>.example</c>,
+    /// <c>.invalid</c>).
     /// </summary>
     private static readonly string[] ReservedNameEndings =
     [
         ".localhost",
         ".local",
+        ".localdomain",
         ".internal",
         ".lan",
         ".intranet",
         ".corp",
+        ".home",
         ".home.arpa",
+        ".test",
+        ".example",
+        ".invalid",
     ];
 
     /// <summary>
-    /// The address blocks a public server never uses: this network, private networks, shared address space, loopback,
-    /// link-local (cloud metadata lives there), multicast and everything reserved above it for IPv4, and for IPv6 the
-    /// unspecified and loopback addresses, unique local, link-local, site-local and multicast.
+    /// The address blocks a public server never uses. IPv4: this network, private networks, shared address space,
+    /// loopback, link-local (cloud metadata lives there), the protocol assignment block, the three documentation
+    /// blocks, the benchmarking block, and multicast with everything reserved above it. IPv6: the unspecified and
+    /// loopback addresses with the deprecated IPv4 compatible block, the NAT64 block (it carries an IPv4 address), the
+    /// documentation block, 6to4 (it carries an IPv4 address), unique local, link-local, site-local and multicast.
     /// </summary>
     private static readonly BtcPayAddressRange[] ReservedRanges =
     [
@@ -49,10 +53,17 @@ internal static class BtcPayServerUrls
         new(IPAddress.Parse("127.0.0.0"), 8),
         new(IPAddress.Parse("169.254.0.0"), 16),
         new(IPAddress.Parse("172.16.0.0"), 12),
+        new(IPAddress.Parse("192.0.0.0"), 24),
+        new(IPAddress.Parse("192.0.2.0"), 24),
         new(IPAddress.Parse("192.168.0.0"), 16),
+        new(IPAddress.Parse("198.18.0.0"), 15),
+        new(IPAddress.Parse("198.51.100.0"), 24),
+        new(IPAddress.Parse("203.0.113.0"), 24),
         new(IPAddress.Parse("224.0.0.0"), 3),
-        new(IPAddress.Parse("::"), 128),
-        new(IPAddress.Parse("::1"), 128),
+        new(IPAddress.Parse("::"), 96),
+        new(IPAddress.Parse("64:ff9b::"), 96),
+        new(IPAddress.Parse("2001:db8::"), 32),
+        new(IPAddress.Parse("2002::"), 16),
         new(IPAddress.Parse("fc00::"), 7),
         new(IPAddress.Parse("fe80::"), 10),
         new(IPAddress.Parse("fec0::"), 10),
@@ -89,7 +100,7 @@ internal static class BtcPayServerUrls
             return false;
         }
 
-        address = uri.GetLeftPart(UriPartial.Path).TrimEnd(PathSeparator);
+        address = uri.GetLeftPart(UriPartial.Path).TrimEnd(BtcPayCharacters.PathSeparator);
         return true;
     }
 
@@ -110,8 +121,8 @@ internal static class BtcPayServerUrls
     }
 
     /// <summary>
-    /// Tells whether an IP address lies outside every reserved block. An IPv4 address written inside IPv6 is judged
-    /// as the IPv4 address it carries.
+    /// Tells whether an IP address lies outside every reserved block. An IPv4 address written inside IPv6 is judged as
+    /// the IPv4 address it carries.
     /// </summary>
     /// <param name="address">The address.</param>
     /// <returns><see langword="true"/> when no reserved block holds the address.</returns>

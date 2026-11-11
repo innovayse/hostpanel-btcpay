@@ -1,8 +1,8 @@
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
 
 /// <summary>
-/// Why a call to BTCPay failed, so a caller can tell an unknown invoice from a refusal, an outage and an unreadable
-/// answer. Values start at 1.
+/// Why a call to BTCPay failed, so a caller can tell an unknown invoice from a refusal, an outage, an unreadable answer
+/// and an answer from somewhere else. Values start at 1.
 /// </summary>
 internal enum BtcPayFailureKind
 {
@@ -22,7 +22,13 @@ internal enum BtcPayFailureKind
     InvoiceNotFound = 3,
 
     /// <summary>
-    /// BTCPay answered with success, but the answer is not the JSON the call promises.
+    /// The answer is not what the call promises: not the JSON of an invoice, or longer than the plugin reads.
     /// </summary>
     UnreadableAnswer = 4,
+
+    /// <summary>
+    /// The answer came from another address than the configured server, because the request was redirected, so it is
+    /// not read.
+    /// </summary>
+    Redirected = 5,
 }

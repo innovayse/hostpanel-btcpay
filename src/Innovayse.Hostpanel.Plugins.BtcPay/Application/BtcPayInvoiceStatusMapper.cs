@@ -12,40 +12,42 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application;
 internal static class BtcPayInvoiceStatusMapper
 {
     /// <summary>
-    /// The longest raw status kept for diagnostics, in characters.
-    /// </summary>
-    private const int MaxRawStatusLength = 64;
-
-    /// <summary>
     /// The character between the status word and the additional status word in the raw status.
     /// </summary>
     private const char RawStatusSeparator = '/';
 
     /// <summary>
-    /// Maps an invoice. <c>Settled</c> is paid only when <see cref="TrustedTotal"/> accepts the answer, otherwise it is
-    /// pending, so a payment is never credited without an amount. <c>Expired</c> and <c>Invalid</c> are declined;
-    /// <c>New</c>, <c>Processing</c> and every status BTCPay adds later are pending.
+    /// Maps an invoice. <c>Settled</c> is paid only when the answer is trusted, otherwise it is pending, so a payment
+    /// is never credited without an amount. <c>Expired</c> and <c>Invalid</c> are declined; <c>New</c>,
+    /// <c>Processing</c> and every status BTCPay adds later are pending.
     /// </summary>
     /// <param name="invoice">The invoice as BTCPay reports it.</param>
     /// <param name="requestedId">The invoice id the host asked about.</param>
     /// <param name="currency">The currency this plugin is configured to price invoices in.</param>
     /// <returns>The status for the host, and what the read shows beyond it.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The status read from the invoice is not a defined member.
+    /// </exception>
     public static BtcPayStatusReading Map(BtcPayInvoice invoice, string requestedId, BtcPayCurrency currency)
     {
+        var status = BtcPayStatusWords.ReadInvoiceStatus(invoice.Status);
         var additional = AdditionalStatusOf(invoice);
-        switch (BtcPayWire.Parse(invoice.Status, BtcPayInvoiceStatus.Unknown))
+        var raw = RawStatus(status, additional);
+        switch (status)
         {
             case BtcPayInvoiceStatus.Settled:
-                return MapSettled(invoice, requestedId, currency, additional);
+                return MapSettled(invoice, requestedId, currency, ConcernOfSettled(additional), raw);
             case BtcPayInvoiceStatus.Expired:
             case BtcPayInvoiceStatus.Invalid:
                 return new BtcPayStatusReading(
-                    Status(GatewayPaymentState.Declined, invoice),
-                    ConcernOfDeclined(additional));
+                    WithoutAmount(GatewayPaymentState.Declined, raw), ConcernOfDeclined(additional));
+            case BtcPayInvoiceStatus.New:
+            case BtcPayInvoiceStatus.Processing:
+            case BtcPayInvoiceStatus.Unknown:
+                // Not finished, or a status BTCPay added later: the host keeps waiting and credits nothing.
+                return new BtcPayStatusReading(WithoutAmount(GatewayPaymentState.Pending, raw));
             default:
-                // New, processing and every status BTCPay adds later: not finished, so the host keeps waiting and
-                // credits nothing.
-                return new BtcPayStatusReading(Status(GatewayPaymentState.Pending, invoice));
+                throw new InvalidOperationException($"BTCPay invoice status {status} has no mapping.");
         }
     }
 
@@ -63,57 +65,79 @@ internal static class BtcPayInvoiceStatusMapper
 
     /// <summary>
     /// Maps a settled invoice. A settlement is paid in full whatever its additional status says about the timing or the
-    /// size of the payment, with one exception: a settlement that BTCPay itself marks as partial or invalid
-    /// contradicts itself and is not trusted.
+    /// size of the payment, with one exception: a settlement that BTCPay itself marks as partial or invalid contradicts
+    /// itself and is not trusted. A settlement the merchant marked by hand is paid, and the read says so.
     /// </summary>
     /// <param name="invoice">The invoice BTCPay calls settled.</param>
     /// <param name="requestedId">The invoice id the host asked about.</param>
     /// <param name="currency">The currency this plugin is configured to price invoices in.</param>
-    /// <param name="additional">The additional status of the invoice.</param>
+    /// <param name="concern">What the additional status of the settlement shows.</param>
+    /// <param name="raw">The raw status for diagnostics.</param>
     /// <returns>Paid with the invoice price, or pending with the concern that the answer was not trusted.</returns>
     private static BtcPayStatusReading MapSettled(
-        BtcPayInvoice invoice,
-        string requestedId,
-        BtcPayCurrency currency,
-        BtcPayAdditionalStatus additional)
+        BtcPayInvoice invoice, string requestedId, BtcPayCurrency currency, BtcPayStatusConcern concern, string raw)
     {
-        if (TrustedTotal(invoice, requestedId, currency, additional) is not { } total)
+        if (concern == BtcPayStatusConcern.UnusableSettledAnswer
+            || TrustedTotal(invoice, requestedId, currency) is not { } total)
         {
             return new BtcPayStatusReading(
-                Status(GatewayPaymentState.Pending, invoice),
-                BtcPayStatusConcern.UnusableSettledAnswer);
+                WithoutAmount(GatewayPaymentState.Pending, raw), BtcPayStatusConcern.UnusableSettledAnswer);
         }
 
-        return new BtcPayStatusReading(new GatewayPaymentStatus(
-            GatewayPaymentState.Paid, invoice.Id, RawStatus(invoice), total, currency.Numeric));
+        var paid = new GatewayPaymentStatus(GatewayPaymentState.Paid, invoice.Id, raw, total, currency.Numeric);
+        return new BtcPayStatusReading(paid, concern);
     }
 
     /// <summary>
-    /// Decides whether a settled answer can be trusted as a payment: the additional status is one a settlement can
-    /// carry, the invoice id equals the requested one, the invoice is priced in the configured fiat currency and the
-    /// price is a positive amount that fits the minor unit exactly. The price is the fiat amount of the invoice, never
-    /// what was paid in coins. This is the one place that decides it.
+    /// Decides whether a settled answer can be trusted as a payment: the invoice id equals the requested one, the
+    /// invoice is priced in the configured fiat currency and the price is a positive amount that fits the minor unit
+    /// exactly. The price is the fiat amount of the invoice, never what was paid in coins. This is the one place that
+    /// decides it.
     /// </summary>
     /// <param name="invoice">The invoice BTCPay calls settled.</param>
     /// <param name="requestedId">The invoice id the host asked about.</param>
     /// <param name="currency">The currency this plugin is configured to price invoices in.</param>
-    /// <param name="additional">The additional status of the invoice.</param>
     /// <returns>The price in minor units when the answer is trusted, otherwise <see langword="null"/>.</returns>
-    private static long? TrustedTotal(
-        BtcPayInvoice invoice,
-        string requestedId,
-        BtcPayCurrency currency,
-        BtcPayAdditionalStatus additional)
+    private static long? TrustedTotal(BtcPayInvoice invoice, string requestedId, BtcPayCurrency currency)
     {
+        if (!string.Equals(invoice.Id, requestedId, StringComparison.Ordinal)
+            || !string.Equals(invoice.Currency, currency.Alpha, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
         var total = BtcPayAmounts.ToMinor(invoice.Amount, currency.Exponent);
-        var trusted = additional is BtcPayAdditionalStatus.None
-                or BtcPayAdditionalStatus.PaidLate
-                or BtcPayAdditionalStatus.PaidOver
-                or BtcPayAdditionalStatus.Marked
-            && string.Equals(invoice.Id, requestedId, StringComparison.Ordinal)
-            && string.Equals(invoice.Currency, currency.Alpha, StringComparison.OrdinalIgnoreCase)
-            && total is > 0;
-        return trusted ? total : null;
+        return total is > 0 ? total : null;
+    }
+
+    /// <summary>
+    /// Tells what a settlement shows beyond being paid, from its additional status: a settlement on time, late or over
+    /// is plain, one the merchant marked by hand is reported so the operator knows no coins need have arrived, and one
+    /// BTCPay marks as partial or invalid, or words in a way nobody knows, contradicts itself.
+    /// </summary>
+    /// <param name="additional">The additional status of the settled invoice.</param>
+    /// <returns>
+    /// <see cref="BtcPayStatusConcern.None"/> for a plain settlement, <see cref="BtcPayStatusConcern.SettledByHand"/>
+    /// for a marked one and <see cref="BtcPayStatusConcern.UnusableSettledAnswer"/> for a contradicting one.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">The additional status is not a defined member.</exception>
+    private static BtcPayStatusConcern ConcernOfSettled(BtcPayAdditionalStatus additional)
+    {
+        switch (additional)
+        {
+            case BtcPayAdditionalStatus.None:
+            case BtcPayAdditionalStatus.PaidLate:
+            case BtcPayAdditionalStatus.PaidOver:
+                return BtcPayStatusConcern.None;
+            case BtcPayAdditionalStatus.Marked:
+                return BtcPayStatusConcern.SettledByHand;
+            case BtcPayAdditionalStatus.PaidPartial:
+            case BtcPayAdditionalStatus.Invalid:
+            case BtcPayAdditionalStatus.Unknown:
+                return BtcPayStatusConcern.UnusableSettledAnswer;
+            default:
+                throw new InvalidOperationException($"BTCPay additional status {additional} has no mapping.");
+        }
     }
 
     /// <summary>
@@ -122,14 +146,23 @@ internal static class BtcPayInvoiceStatusMapper
     /// </summary>
     /// <param name="additional">The additional status of the declined invoice.</param>
     /// <returns>The concern to report.</returns>
+    /// <exception cref="InvalidOperationException">The additional status is not a defined member.</exception>
     private static BtcPayStatusConcern ConcernOfDeclined(BtcPayAdditionalStatus additional)
     {
-        if (additional == BtcPayAdditionalStatus.PaidPartial || additional == BtcPayAdditionalStatus.PaidLate)
+        switch (additional)
         {
-            return BtcPayStatusConcern.FundsOnDeclinedInvoice;
+            case BtcPayAdditionalStatus.PaidPartial:
+            case BtcPayAdditionalStatus.PaidLate:
+                return BtcPayStatusConcern.FundsOnDeclinedInvoice;
+            case BtcPayAdditionalStatus.None:
+            case BtcPayAdditionalStatus.Marked:
+            case BtcPayAdditionalStatus.Invalid:
+            case BtcPayAdditionalStatus.PaidOver:
+            case BtcPayAdditionalStatus.Unknown:
+                return BtcPayStatusConcern.None;
+            default:
+                throw new InvalidOperationException($"BTCPay additional status {additional} has no mapping.");
         }
-
-        return BtcPayStatusConcern.None;
     }
 
     /// <summary>
@@ -139,38 +172,40 @@ internal static class BtcPayInvoiceStatusMapper
     /// <returns>The additional status.</returns>
     private static BtcPayAdditionalStatus AdditionalStatusOf(BtcPayInvoice invoice)
     {
-        return string.IsNullOrEmpty(invoice.AdditionalStatus)
-            ? BtcPayAdditionalStatus.None
-            : BtcPayWire.Parse(invoice.AdditionalStatus, BtcPayAdditionalStatus.Unknown);
+        if (string.IsNullOrEmpty(invoice.AdditionalStatus))
+        {
+            return BtcPayAdditionalStatus.None;
+        }
+
+        return BtcPayStatusWords.ReadAdditionalStatus(invoice.AdditionalStatus);
     }
 
     /// <summary>
-    /// Writes the raw status for diagnostics: the status word, followed by the additional status word when there is
-    /// one other than <c>None</c>, cut to a fixed length because the server chooses the text.
+    /// Writes the raw status for diagnostics from the names of the members that were read: the status, followed by the
+    /// additional status when there is one other than <c>None</c>. A word the server chose freely never gets here; it
+    /// shows as <c>Unknown</c>.
     /// </summary>
-    /// <param name="invoice">The invoice.</param>
-    /// <returns>The raw status, or <see langword="null"/> when BTCPay named no status.</returns>
-    private static string? RawStatus(BtcPayInvoice invoice)
+    /// <param name="status">The status of the invoice.</param>
+    /// <param name="additional">The additional status of the invoice.</param>
+    /// <returns>The raw status, for example <c>Settled/PaidLate</c>.</returns>
+    private static string RawStatus(BtcPayInvoiceStatus status, BtcPayAdditionalStatus additional)
     {
-        if (invoice.Status is null)
+        if (additional == BtcPayAdditionalStatus.None)
         {
-            return null;
+            return status.ToString();
         }
 
-        var raw = AdditionalStatusOf(invoice) == BtcPayAdditionalStatus.None
-            ? invoice.Status
-            : invoice.Status + RawStatusSeparator + invoice.AdditionalStatus;
-        return raw.Length <= MaxRawStatusLength ? raw : raw[..MaxRawStatusLength];
+        return $"{status}{RawStatusSeparator}{additional}";
     }
 
     /// <summary>
     /// Builds a status that hands the host no invoice id and no amount.
     /// </summary>
     /// <param name="state">The state for the host.</param>
-    /// <param name="invoice">The invoice the state was read from.</param>
+    /// <param name="raw">The raw status for diagnostics.</param>
     /// <returns>The status.</returns>
-    private static GatewayPaymentStatus Status(GatewayPaymentState state, BtcPayInvoice invoice)
+    private static GatewayPaymentStatus WithoutAmount(GatewayPaymentState state, string raw)
     {
-        return new GatewayPaymentStatus(state, null, RawStatus(invoice));
+        return new GatewayPaymentStatus(state, null, raw);
     }
 }

@@ -53,12 +53,8 @@ internal static class BtcPaySamples
     /// <param name="checkoutLink">The checkout link.</param>
     /// <returns>The JSON body.</returns>
     public static string Invoice(
-        string status = "Settled",
-        string? additionalStatus = "None",
-        string? amount = "10.50",
-        string? currency = "USD",
-        string? id = InvoiceId,
-        string? checkoutLink = CheckoutLink)
+        string status = "Settled", string? additionalStatus = "None", string? amount = "10.50",
+        string? currency = "USD", string? id = InvoiceId, string? checkoutLink = CheckoutLink)
     {
         var body = new JsonObject
         {

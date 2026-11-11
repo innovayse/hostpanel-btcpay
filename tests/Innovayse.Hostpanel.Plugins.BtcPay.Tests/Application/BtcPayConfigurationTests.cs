@@ -99,8 +99,8 @@ public sealed class BtcPayConfigurationTests
     }
 
     /// <summary>
-    /// A server address that is not https, names a private host or carries user info is refused before any call,
-    /// and the message never repeats the address, because it may hold a password.
+    /// A server address that is not https, names a private host or carries user info is refused before any call, and
+    /// the message never repeats the address, because it may hold a password.
     /// </summary>
     /// <param name="address">The server setting.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
@@ -195,10 +195,7 @@ public sealed class BtcPayConfigurationTests
             [BtcPayConfigKeys.ApiKey] = " " + GatewayHarness.ApiKey + " ",
         });
         harness.Handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.OK,
-            BtcPaySamples.Invoice("New"));
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.OK, BtcPaySamples.Invoice("New"));
 
         await harness.Gateway.GetStatusAsync(BtcPaySamples.InvoiceId, CancellationToken.None);
 

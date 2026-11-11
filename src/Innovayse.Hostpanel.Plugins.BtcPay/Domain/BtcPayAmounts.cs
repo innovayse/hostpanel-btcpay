@@ -3,10 +3,9 @@ using System.Globalization;
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain;
 
 /// <summary>
-/// The conversion between the host's integer minor units and BTCPay's decimal amount text, exact in both directions:
-/// no rounding, no floating point and no overflow. BTCPay writes an amount as decimal text of the invoice currency
-/// (<c>"10.50"</c> for 10.50 US dollars, <c>"1500"</c> for 1500 yen). It lives here so no other place formats or parses
-/// one.
+/// The conversion between the host's integer minor units and BTCPay's decimal amount text, exact in both directions: no
+/// rounding, no floating point and no overflow. BTCPay writes an amount as decimal text of the invoice currency
+/// (<c>"10.50"</c> for 10.50 US dollars, <c>"1500"</c> for 1500 yen). No other place formats or parses an amount.
 /// </summary>
 internal static class BtcPayAmounts
 {

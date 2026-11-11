@@ -16,10 +16,9 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application;
 /// through its Greenfield API. A payment is an invoice for one fiat amount; the payer is sent to the checkout link the
 /// server returns and pays there in the coin of their choice. The plugin reads the invoice when the host asks for the
 /// status. It reports a payment as paid only for a settled invoice, with the fiat price of the invoice as the amount.
-/// Payments settle only through that status call, which the host polls and which always reads the server's own
-/// state; the plugin takes no webhook. It does not implement <see cref="IPaymentCancelPlugin"/>: an unpaid invoice
-/// needs no call and expires on the server. It does not refund: see
-/// <see cref="RefundAsync(string, long, CancellationToken)"/>.
+/// Payments settle only through that status call, which the host polls and which always reads the server's own state;
+/// the plugin takes no webhook. It does not implement <see cref="IPaymentCancelPlugin"/>: an unpaid invoice needs no
+/// call and expires on the server. It does not refund: see <see cref="RefundAsync(string, long, CancellationToken)"/>.
 /// Configured from the admin Integrations page through the <c>integration:btcpay:*</c> settings.
 /// </summary>
 public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
@@ -59,9 +58,7 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClientFactory">Factory for the outbound HTTP client.</param>
     public BtcPayPaymentGateway(
-        IConfiguration configuration,
-        ILogger<BtcPayPaymentGateway> logger,
-        IHttpClientFactory httpClientFactory)
+        IConfiguration configuration, ILogger<BtcPayPaymentGateway> logger, IHttpClientFactory httpClientFactory)
         : this(configuration, logger, httpClientFactory.CreateClient(PluginId))
     {
     }
@@ -74,9 +71,7 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClient">HTTP client used for BTCPay calls.</param>
     internal BtcPayPaymentGateway(
-        IConfiguration configuration,
-        ILogger<BtcPayPaymentGateway> logger,
-        HttpClient httpClient)
+        IConfiguration configuration, ILogger<BtcPayPaymentGateway> logger, HttpClient httpClient)
         : base(PluginId, configuration, logger)
     {
         _logger = logger;
@@ -84,13 +79,19 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     }
 
     /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">
+    /// The <c>currency</c> setting names a currency this plugin does not price invoices in.
+    /// </exception>
     public string CurrencyCode => ConfiguredCurrency().Numeric;
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
     /// <exception cref="InvalidOperationException">
     /// A setting is missing or malformed, or the link BTCPay returned for the payer does not open the invoice that was
     /// created on the configured server.
     /// </exception>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
     public async Task<PaymentSession> CreatePaymentAsync(PaymentInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
@@ -160,26 +161,37 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     }
 
     /// <summary>
-    /// Writes the warning an invoice read calls for, if any. The text names the invoice and never a credential.
+    /// Writes the warning an invoice read calls for, if any. The host polls the status, so the warning is written on
+    /// every read of an affected invoice and stays visible for as long as the situation stands; the plugin keeps no
+    /// state between calls to write it once. The text names the invoice and never a credential.
     /// </summary>
     /// <param name="concern">What the read showed beyond the status.</param>
     /// <param name="invoiceId">The invoice id the host asked about.</param>
+    /// <exception cref="InvalidOperationException">The concern is not a defined member.</exception>
     private void LogConcern(BtcPayStatusConcern concern, string invoiceId)
     {
-        if (concern == BtcPayStatusConcern.UnusableSettledAnswer)
+        switch (concern)
         {
-            _logger.LogWarning(
-                "BTCPay reports invoice {InvoiceId} as settled, but the answer does not match the request, is not "
-                + "in the configured currency, carries no usable amount or contradicts a settlement, so it is kept "
-                + "pending",
-                invoiceId);
-        }
-        else if (concern == BtcPayStatusConcern.FundsOnDeclinedInvoice)
-        {
-            _logger.LogWarning(
-                "BTCPay invoice {InvoiceId} is expired or invalid, but money arrived for it; resolve it in BTCPay "
-                + "Server",
-                invoiceId);
+            case BtcPayStatusConcern.None:
+                break;
+            case BtcPayStatusConcern.UnusableSettledAnswer:
+                _logger.LogWarning(
+                    "BTCPay reports invoice {InvoiceId} as settled, but the answer does not match the request, is not "
+                    + "in the configured currency, has no usable amount or contradicts itself, so it is kept pending",
+                    invoiceId);
+                break;
+            case BtcPayStatusConcern.FundsOnDeclinedInvoice:
+                _logger.LogWarning(
+                    "BTCPay invoice {InvoiceId} is expired or invalid, but money arrived for it; resolve it in BTCPay",
+                    invoiceId);
+                break;
+            case BtcPayStatusConcern.SettledByHand:
+                _logger.LogWarning(
+                    "BTCPay invoice {InvoiceId} is settled because the merchant marked it so, not because a payment "
+                    + "was seen; it is reported paid for the full invoice price", invoiceId);
+                break;
+            default:
+                throw new InvalidOperationException($"BTCPay status concern {concern} has no log message.");
         }
     }
 

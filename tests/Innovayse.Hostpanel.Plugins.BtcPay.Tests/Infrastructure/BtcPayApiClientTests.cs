@@ -4,6 +4,7 @@ using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure;
 using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Configuration;
 using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.BtcPay.Tests.Support;
+using Microsoft.Extensions.Logging;
 
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Infrastructure;
 
@@ -71,9 +72,7 @@ public sealed class BtcPayApiClientTests
     public async Task GetInvoiceAsync_PriceAsJsonNumber_KeepsTheWrittenDigits()
     {
         _handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.OK,
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.OK,
             "{\"id\":\"InvoiceAbc123\",\"status\":\"Settled\",\"amount\":10.50}");
 
         var invoice = await _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None);
@@ -89,9 +88,7 @@ public sealed class BtcPayApiClientTests
     public async Task GetInvoiceAsync_NotFoundWithInvoiceCode_IsInvoiceNotFound()
     {
         _handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.NotFound,
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.NotFound,
             BtcPaySamples.Error("invoice-not-found"));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(
@@ -131,9 +128,7 @@ public sealed class BtcPayApiClientTests
     public async Task GetInvoiceAsync_ErrorCodeOfUnusualShape_IsDropped()
     {
         _handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.BadRequest,
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.BadRequest,
             BtcPaySamples.Error("<script>alert(1)</script>"));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(
@@ -152,9 +147,7 @@ public sealed class BtcPayApiClientTests
     public async Task GetInvoiceAsync_Failure_RevealsNeitherTheKeyNorTheBody()
     {
         _handler.Reply(
-            HttpMethod.Get,
-            BtcPaySamples.InvoicePath,
-            HttpStatusCode.Forbidden,
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.Forbidden,
             BtcPaySamples.Error("missing-permission", "echo " + ApiKey + " body-marker"));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(
@@ -164,9 +157,11 @@ public sealed class BtcPayApiClientTests
         Assert.Equal("missing-permission", error.ErrorCode);
         Assert.DoesNotContain(ApiKey, error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("body-marker", error.Message, StringComparison.Ordinal);
-        Assert.NotEmpty(_logger.Entries);
-        Assert.All(_logger.Entries, e => Assert.DoesNotContain(ApiKey, e.Message, StringComparison.Ordinal));
-        Assert.All(_logger.Entries, e => Assert.DoesNotContain("body-marker", e.Message, StringComparison.Ordinal));
+        var failure = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, failure.Level);
+        Assert.Equal("BTCPay GetInvoice answered HTTP 403 missing-permission", failure.Message);
+        Assert.DoesNotContain(ApiKey, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("body-marker", failure.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -204,6 +199,9 @@ public sealed class BtcPayApiClientTests
 
         Assert.Equal(BtcPayFailureKind.Transport, error.Kind);
         Assert.Equal(0, error.HttpStatus);
+        var warning = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal("BTCPay GetInvoice could not reach the server: HttpRequestException", warning.Message);
     }
 
     /// <summary>
@@ -219,6 +217,110 @@ public sealed class BtcPayApiClientTests
             () => _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
 
         Assert.Equal(BtcPayFailureKind.Transport, error.Kind);
+        var warning = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal("BTCPay GetInvoice timed out", warning.Message);
+    }
+
+    /// <summary>
+    /// An answer that finally comes from another scheme, host or port than the configured server, because the request
+    /// was redirected, is refused without being read, and the address it came from is neither reported nor logged.
+    /// </summary>
+    /// <param name="finalAddress">The address the answer comes from.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("https://internal.example.net/api/v1/stores/StoreAbc123/invoices/InvoiceAbc123")]
+    [InlineData("https://pay.example.com:8443/api/v1/stores/StoreAbc123/invoices/InvoiceAbc123")]
+    [InlineData("http://pay.example.com/api/v1/stores/StoreAbc123/invoices/InvoiceAbc123")]
+    public async Task GetInvoiceAsync_AnswerFromAnotherAddress_IsRefusedWithoutBeingRead(string finalAddress)
+    {
+        _handler.ReplyFrom(
+            HttpMethod.Get, BtcPaySamples.InvoicePath, new Uri(finalAddress), HttpStatusCode.OK,
+            BtcPaySamples.Invoice("Settled"));
+
+        var error = await Assert.ThrowsAsync<BtcPayApiException>(
+            () => _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
+
+        Assert.Equal(BtcPayFailureKind.Redirected, error.Kind);
+        Assert.Equal(0, error.HttpStatus);
+        Assert.Equal("BTCPay GetInvoice failed: answered from another address.", error.Message);
+        var warning = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal("BTCPay GetInvoice was answered from another address, so the answer was dropped", warning.Message);
+    }
+
+    /// <summary>
+    /// A redirect inside the configured server, to another path of the same scheme, host and port, is followed and the
+    /// answer is read.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetInvoiceAsync_AnswerFromAnotherPathOfTheSameServer_IsRead()
+    {
+        _handler.ReplyFrom(
+            HttpMethod.Get, BtcPaySamples.InvoicePath, new Uri(BtcPaySamples.ServerUrl + "/moved/invoice"),
+            HttpStatusCode.OK, BtcPaySamples.Invoice("New"));
+
+        var invoice = await _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None);
+
+        Assert.Equal("New", invoice.Status);
+        Assert.Empty(_logger.Entries);
+    }
+
+    /// <summary>
+    /// An answer of exactly the size limit is read in full.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetInvoiceAsync_AnswerAtTheSizeLimit_IsRead()
+    {
+        var body = BtcPaySamples.Invoice("New").PadRight(BtcPayApiClient.MaxResponseBytes);
+        _handler.Reply(HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.OK, body);
+
+        var invoice = await _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None);
+
+        Assert.Equal("New", invoice.Status);
+    }
+
+    /// <summary>
+    /// A success answer one byte over the size limit is not read to the end: it is unreadable, the status is kept and
+    /// the log line says why.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetInvoiceAsync_AnswerOverTheSizeLimit_IsUnreadable()
+    {
+        var body = BtcPaySamples.Invoice("New").PadRight(BtcPayApiClient.MaxResponseBytes + 1);
+        _handler.Reply(HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.OK, body);
+
+        var error = await Assert.ThrowsAsync<BtcPayApiException>(
+            () => _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
+
+        Assert.Equal(BtcPayFailureKind.UnreadableAnswer, error.Kind);
+        Assert.Equal(200, error.HttpStatus);
+        var warning = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Equal(
+            $"BTCPay GetInvoice answered with more than {BtcPayApiClient.MaxResponseBytes} bytes", warning.Message);
+    }
+
+    /// <summary>
+    /// A failure answer over the size limit is not read either: it is unreadable and carries the failure status, and
+    /// the error code in it is never looked at.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetInvoiceAsync_FailureAnswerOverTheSizeLimit_IsUnreadableWithTheStatus()
+    {
+        var body = BtcPaySamples.Error("invoice-not-found").PadRight(BtcPayApiClient.MaxResponseBytes + 1);
+        _handler.Reply(HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.NotFound, body);
+
+        var error = await Assert.ThrowsAsync<BtcPayApiException>(
+            () => _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
+
+        Assert.Equal(BtcPayFailureKind.UnreadableAnswer, error.Kind);
+        Assert.Equal(404, error.HttpStatus);
+        Assert.Null(error.ErrorCode);
     }
 
     /// <summary>

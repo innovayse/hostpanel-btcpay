@@ -10,11 +10,6 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain;
 internal static class BtcPayCheckoutLinks
 {
     /// <summary>
-    /// The character that ends a path segment.
-    /// </summary>
-    private const char PathSeparator = '/';
-
-    /// <summary>
     /// Tells whether a link opens the given invoice on the given server: it is an absolute <c>https</c> address with no
     /// user info, on the same host and port as the server, below the server's own path, and one of its path segments is
     /// the invoice id.
@@ -35,10 +30,10 @@ internal static class BtcPayCheckoutLinks
         }
 
         var server = new Uri(serverAddress);
-        var serverPath = server.AbsolutePath.TrimEnd(PathSeparator);
+        var serverPath = server.AbsolutePath.TrimEnd(BtcPayCharacters.PathSeparator);
         return string.Equals(checkout.Host, server.Host, StringComparison.OrdinalIgnoreCase)
             && checkout.Port == server.Port
-            && checkout.AbsolutePath.StartsWith(serverPath + PathSeparator, StringComparison.Ordinal)
+            && checkout.AbsolutePath.StartsWith(serverPath + BtcPayCharacters.PathSeparator, StringComparison.Ordinal)
             && checkout.Segments.Any(segment => IsSegmentOf(segment, invoiceId));
     }
 
@@ -51,7 +46,7 @@ internal static class BtcPayCheckoutLinks
     /// <returns><see langword="true"/> when the unescaped segment equals the id exactly.</returns>
     private static bool IsSegmentOf(string segment, string invoiceId)
     {
-        var unescaped = Uri.UnescapeDataString(segment.TrimEnd(PathSeparator));
+        var unescaped = Uri.UnescapeDataString(segment.TrimEnd(BtcPayCharacters.PathSeparator));
         return string.Equals(unescaped, invoiceId, StringComparison.Ordinal);
     }
 }

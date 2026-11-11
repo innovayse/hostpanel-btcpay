@@ -31,6 +31,22 @@ public sealed class BtcPayAddressRangeTests
     [InlineData("fc00::", 7, "fdff::1", true)]
     [InlineData("fc00::", 7, "fe00::1", false)]
     [InlineData("0.0.0.0", 0, "203.0.113.9", true)]
+    [InlineData("198.18.0.0", 15, "198.18.0.0", true)]
+    [InlineData("198.18.0.0", 15, "198.19.255.255", true)]
+    [InlineData("198.18.0.0", 15, "198.17.255.255", false)]
+    [InlineData("198.18.0.0", 15, "198.20.0.0", false)]
+    [InlineData("192.0.2.0", 24, "192.0.2.255", true)]
+    [InlineData("192.0.2.0", 24, "192.0.3.0", false)]
+    [InlineData("::", 96, "::2", true)]
+    [InlineData("::", 96, "::ffff:ffff", true)]
+    [InlineData("::", 96, "::1:0:0", false)]
+    [InlineData("::", 96, "::ffff:1.2.3.4", false)]
+    [InlineData("64:ff9b::", 96, "64:ff9b::7f00:1", true)]
+    [InlineData("64:ff9b::", 96, "64:ff9b:1::1", false)]
+    [InlineData("2002::", 16, "2002:ffff::1", true)]
+    [InlineData("2002::", 16, "2003::1", false)]
+    [InlineData("2001:db8::", 32, "2001:db8:ffff::1", true)]
+    [InlineData("2001:db8::", 32, "2001:db9::1", false)]
     public void Contains_Address_FollowsTheLeadingBits(string network, int prefixBits, string address, bool expected)
     {
         var range = new BtcPayAddressRange(IPAddress.Parse(network), prefixBits);

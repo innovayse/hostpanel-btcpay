@@ -48,15 +48,21 @@ Configured on the Integrations page after installing the plugin.
 The address is typed by an operator and the plugin sends the merchant's API key to it, so it is checked before every call:
 
 - It must be an absolute `https` address with no user name, password, query or fragment.
-- Its host must be public. A loopback, private, link-local or otherwise reserved IP address (including the cloud metadata
-  address and an IPv4 address written inside IPv6) is refused, and so is a name that only means something inside a network:
-  `localhost`, a name ending in `.localhost`, `.local`, `.internal`, `.lan`, `.intranet`, `.corp` or `.home.arpa`, and a name with
-  no dot.
+- Its host must be public. A loopback, private, link-local, shared, documentation, benchmarking, NAT64, 6to4 or otherwise
+  reserved IP address (including the cloud metadata address and an IPv4 address written inside IPv6) is refused, and so is a name
+  that only means something inside a network or nowhere at all: `localhost`, a name ending in `.localhost`, `.local`,
+  `.localdomain`, `.internal`, `.lan`, `.intranet`, `.corp`, `.home`, `.home.arpa`, `.test`, `.example` or `.invalid`, and a name
+  with no dot.
 - The reason: without these checks an address typed into the settings could make the host application call services inside its
   own network, with the merchant's API key. A server that is only reachable on a private address therefore cannot be used; give it
   a public `https` name.
 - The checks look at the address and its name only. The plugin does not resolve the name, so a public name that is pointed at a
   private address is not caught.
+- The HTTP client follows redirects, and the plugin cannot stop a redirected request from being sent. What it does is refuse the
+  answer: an answer that finally comes from another scheme, host or port than the configured server is dropped unread, and the
+  call fails as a redirect.
+- An answer longer than 256 KiB is dropped without being read to the end, for a success and a failure alike, and the call fails
+  as unreadable.
 
 A refused address stops the call before anything is sent, and the error names the setting and never repeats its value.
 
@@ -68,7 +74,8 @@ plugin would act on nothing in it, so the manifest declares no route, no capabil
 
 | BTCPay `status` | `additionalStatus` | Host status |
 |---|---|---|
-| `Settled` | `None` (or missing), `PaidLate`, `PaidOver`, `Marked` | **Paid**, if the answer passes the checks below |
+| `Settled` | `None` (or missing), `PaidLate`, `PaidOver` | **Paid**, if the answer passes the checks below |
+| `Settled` | `Marked` | **Paid** for the full invoice price, if the answer passes the checks below, and a warning is logged: the merchant set it by hand, so no coins need have arrived |
 | `Settled` | `PaidPartial`, `Invalid` or a word nobody knows | Pending, and a warning is logged: a settlement that contradicts itself is never trusted |
 | `Processing`, `New`, any other word | any | Pending |
 | `Expired`, `Invalid` | `PaidPartial`, `PaidLate` | Declined, and a warning is logged because money arrived and the merchant has to resolve it in BTCPay |
@@ -81,9 +88,16 @@ A `Settled` answer is paid only when all of these hold; otherwise it stays pendi
 - the invoice price is a positive amount that fits the currency's minor unit exactly.
 
 The amount reported to the host is the **fiat price of the invoice**, never what was paid in coins. A late payment that BTCPay
-settles in full (`PaidLate`), an overpayment (`PaidOver`) and a settlement the merchant marked by
-hand in BTCPay (`Marked`, the merchant's decision about their own money) are all reported as paid for the invoice price. A
-partial payment is never reported as paid.
+settles in full (`PaidLate`), an overpayment (`PaidOver`) and a settlement the merchant marked by hand in BTCPay (`Marked`, the
+merchant's decision about their own money) are all reported as paid for the invoice price. A partial payment is never reported
+as paid.
+
+Status words are matched exactly, as BTCPay writes them: `settled` or `SETTLED` is not `Settled` and is read as a status nobody
+knows, so it stays pending. The raw status the host receives is built from the names of the statuses the plugin understood (for
+example `Settled/PaidLate`); a word it does not know shows as `Unknown`, so text chosen by the server never reaches the host.
+
+Every warning above is written on each status read of an affected invoice. The host polls, and the plugin keeps no state between
+reads, so the warning stays in the log for as long as the invoice stays in that state and stops when it leaves it.
 
 ## Refunds
 
@@ -207,4 +221,5 @@ to the icon. This plugin is made and published by Innovayse.
   (kept only when it has the shape of one) and nothing else.
 - Store and invoice ids are accepted only in a safe shape and are escaped before they are put in a path.
 - The server address must be `https` and public, and the checkout link must lead to that server and to the new invoice.
+- An answer from another address than the configured server, and an answer over 256 KiB, is dropped unread.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.
