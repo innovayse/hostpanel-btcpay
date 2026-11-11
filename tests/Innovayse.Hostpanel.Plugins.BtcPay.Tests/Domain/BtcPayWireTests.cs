@@ -12,35 +12,37 @@ public sealed class BtcPayWireTests
     /// The five invoice statuses BTCPay documents are read in any case.
     /// </summary>
     /// <param name="word">The word.</param>
-    /// <param name="expected">The expected status.</param>
+    /// <param name="expected">The name of the expected status member.</param>
     [Theory]
-    [InlineData("New", BtcPayInvoiceStatus.New)]
-    [InlineData("Processing", BtcPayInvoiceStatus.Processing)]
-    [InlineData("Expired", BtcPayInvoiceStatus.Expired)]
-    [InlineData("Invalid", BtcPayInvoiceStatus.Invalid)]
-    [InlineData("Settled", BtcPayInvoiceStatus.Settled)]
-    [InlineData("settled", BtcPayInvoiceStatus.Settled)]
-    [InlineData("SETTLED", BtcPayInvoiceStatus.Settled)]
-    public void Parse_DocumentedStatus_ReadsTheMember(string word, BtcPayInvoiceStatus expected)
+    [InlineData("New", "New")]
+    [InlineData("Processing", "Processing")]
+    [InlineData("Expired", "Expired")]
+    [InlineData("Invalid", "Invalid")]
+    [InlineData("Settled", "Settled")]
+    [InlineData("settled", "Settled")]
+    [InlineData("SETTLED", "Settled")]
+    public void Parse_DocumentedStatus_ReadsTheMember(string word, string expected)
     {
-        Assert.Equal(expected, BtcPayWire.Parse(word, BtcPayInvoiceStatus.Unknown));
+        Assert.Equal(Enum.Parse<BtcPayInvoiceStatus>(expected), BtcPayWire.Parse(word, BtcPayInvoiceStatus.Unknown));
     }
 
     /// <summary>
     /// The additional statuses BTCPay documents are read.
     /// </summary>
     /// <param name="word">The word.</param>
-    /// <param name="expected">The expected additional status.</param>
+    /// <param name="expected">The name of the expected additional status member.</param>
     [Theory]
-    [InlineData("None", BtcPayAdditionalStatus.None)]
-    [InlineData("PaidLate", BtcPayAdditionalStatus.PaidLate)]
-    [InlineData("PaidPartial", BtcPayAdditionalStatus.PaidPartial)]
-    [InlineData("Marked", BtcPayAdditionalStatus.Marked)]
-    [InlineData("Invalid", BtcPayAdditionalStatus.Invalid)]
-    [InlineData("PaidOver", BtcPayAdditionalStatus.PaidOver)]
-    public void Parse_DocumentedAdditionalStatus_ReadsTheMember(string word, BtcPayAdditionalStatus expected)
+    [InlineData("None", "None")]
+    [InlineData("PaidLate", "PaidLate")]
+    [InlineData("PaidPartial", "PaidPartial")]
+    [InlineData("Marked", "Marked")]
+    [InlineData("Invalid", "Invalid")]
+    [InlineData("PaidOver", "PaidOver")]
+    public void Parse_DocumentedAdditionalStatus_ReadsTheMember(string word, string expected)
     {
-        Assert.Equal(expected, BtcPayWire.Parse(word, BtcPayAdditionalStatus.Unknown));
+        var member = Enum.Parse<BtcPayAdditionalStatus>(expected);
+
+        Assert.Equal(member, BtcPayWire.Parse(word, BtcPayAdditionalStatus.Unknown));
     }
 
     /// <summary>
