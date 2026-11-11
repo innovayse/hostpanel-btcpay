@@ -110,7 +110,7 @@ internal static class BtcPayAmounts
         if (exponent is < 0 or > MaxExponent)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(exponent), exponent, "A minor unit has 0 to 4 decimal digits.");
+                nameof(exponent), exponent, $"A minor unit has 0 to {MaxExponent} decimal digits.");
         }
     }
 }

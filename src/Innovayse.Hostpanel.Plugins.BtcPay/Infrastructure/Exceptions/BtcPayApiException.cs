@@ -5,7 +5,9 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Exceptions;
 /// <summary>
 /// A call to BTCPay failed: the server refused it, answered with something unreadable or from another address, did not
 /// know the invoice or did not answer. The message names the operation, the kind of failure, the HTTP status and the
-/// server's error code, and nothing else: no response body, no credential and no payer data.
+/// server's error code, and nothing else: no response body, no credential and no payer data. It keeps no inner
+/// exception either, because the text of a transport or JSON fault can quote the address or the body; the kind says
+/// what failed.
 /// </summary>
 internal sealed class BtcPayApiException : Exception
 {
@@ -18,12 +20,10 @@ internal sealed class BtcPayApiException : Exception
     /// <param name="errorCode">
     /// BTCPay's error code, or <see langword="null"/> when it gave none or an unusable one.
     /// </param>
-    /// <param name="innerException">The exception that caused the failure, if any.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a defined member.</exception>
     public BtcPayApiException(
-        BtcPayOperation operation, BtcPayFailureKind kind, int httpStatus = 0, string? errorCode = null,
-        Exception? innerException = null)
-        : base(BuildMessage(operation, kind, httpStatus, errorCode), innerException)
+        BtcPayOperation operation, BtcPayFailureKind kind, int httpStatus = 0, string? errorCode = null)
+        : base(BuildMessage(operation, kind, httpStatus, errorCode))
     {
         Kind = kind;
         HttpStatus = httpStatus;
@@ -63,6 +63,8 @@ internal sealed class BtcPayApiException : Exception
             BtcPayFailureKind.Refused or BtcPayFailureKind.InvoiceNotFound => $"HTTP {httpStatus}",
             BtcPayFailureKind.UnreadableAnswer => "unreadable answer",
             BtcPayFailureKind.Redirected => "answered from another address",
+            BtcPayFailureKind.RateLimited => $"rate limited (HTTP {httpStatus})",
+            BtcPayFailureKind.ServerError => $"server error (HTTP {httpStatus})",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The failure kind has no message."),
         };
         var code = string.IsNullOrEmpty(errorCode) ? string.Empty : $" {errorCode}";

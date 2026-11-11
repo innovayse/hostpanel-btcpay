@@ -69,18 +69,17 @@ public sealed class ReleaseMetadataTests
     }
 
     /// <summary>
-    /// The manifest names a licence that agrees with the LICENSE file of the repository.
+    /// The plugin is proprietary: the manifest says so and the LICENSE file opens with the all rights reserved notice,
+    /// so the two cannot drift apart.
     /// </summary>
     [Fact]
-    public void Manifest_License_AgreesWithTheLicenceFile()
+    public void Manifest_License_IsProprietaryAndAgreesWithTheLicenceFile()
     {
         using var manifest = PluginFiles.ReadManifest();
         var licence = File.ReadAllText(Path.Combine(PluginFiles.RepositoryRoot(), "LICENSE"));
-        var expected = licence.Contains("GNU AFFERO GENERAL PUBLIC LICENSE", StringComparison.Ordinal)
-            ? "AGPL-3.0"
-            : "Proprietary";
 
-        Assert.Equal(expected, Text(manifest, "license"));
+        Assert.Equal("Proprietary", Text(manifest, "license"));
+        Assert.StartsWith("Copyright (c) 2026 Innovayse. All rights reserved.", licence, StringComparison.Ordinal);
     }
 
     /// <summary>

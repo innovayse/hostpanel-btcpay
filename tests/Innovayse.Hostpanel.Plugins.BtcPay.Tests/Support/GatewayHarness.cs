@@ -18,7 +18,8 @@ internal sealed class GatewayHarness
     /// Initializes the harness.
     /// </summary>
     /// <param name="overrides">Settings to replace; a <see langword="null"/> value removes the setting.</param>
-    public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null)
+    /// <param name="time">The clock the request timeouts run on; the system clock when omitted.</param>
+    public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null, TimeProvider? time = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -33,7 +34,8 @@ internal sealed class GatewayHarness
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        Gateway = new BtcPayPaymentGateway(configuration, Logger, new HttpClient(Handler));
+        Gateway = new BtcPayPaymentGateway(
+            configuration, Logger, new HttpClient(Handler), time ?? TimeProvider.System);
     }
 
     /// <summary>

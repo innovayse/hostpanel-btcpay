@@ -378,11 +378,11 @@ public sealed class BtcPayGetStatusTests
     }
 
     /// <summary>
-    /// An outage is raised, so the host asks again instead of reading it as a decline.
+    /// A fault of the server is raised as one, so the host asks again instead of reading it as a decline.
     /// </summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
-    public async Task GetStatusAsync_ServerError_RaisesARefusal()
+    public async Task GetStatusAsync_ServerError_RaisesAServerError()
     {
         var harness = new GatewayHarness();
         harness.Handler.Reply(
@@ -392,8 +392,27 @@ public sealed class BtcPayGetStatusTests
         var error = await Assert.ThrowsAsync<BtcPayApiException>(
             () => harness.Gateway.GetStatusAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
 
-        Assert.Equal(BtcPayFailureKind.Refused, error.Kind);
+        Assert.Equal(BtcPayFailureKind.ServerError, error.Kind);
         Assert.Equal(500, error.HttpStatus);
+    }
+
+    /// <summary>
+    /// A limit on the calls is raised as one, so the host asks again later instead of reading it as a decline.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetStatusAsync_TooManyRequests_RaisesARateLimit()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get, BtcPaySamples.InvoicePath, HttpStatusCode.TooManyRequests,
+            BtcPaySamples.Error("too-many-requests"));
+
+        var error = await Assert.ThrowsAsync<BtcPayApiException>(
+            () => harness.Gateway.GetStatusAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
+
+        Assert.Equal(BtcPayFailureKind.RateLimited, error.Kind);
+        Assert.Equal(429, error.HttpStatus);
     }
 
     /// <summary>

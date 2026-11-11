@@ -61,8 +61,12 @@ The address is typed by an operator and the plugin sends the merchant's API key 
 - The HTTP client follows redirects, and the plugin cannot stop a redirected request from being sent. What it does is refuse the
   answer: an answer that finally comes from another scheme, host or port than the configured server is dropped unread, and the
   call fails as a redirect.
-- An answer longer than 256 KiB is dropped without being read to the end, for a success and a failure alike, and the call fails
-  as unreadable.
+- An answer longer than 256 KiB, for a success and a failure alike, fails the call as unreadable. An answer that announces its
+  length in `Content-Length` is refused before any of its body is read; one that does not is read in steps and dropped as soon as
+  it passes the limit.
+- A call that gets no answer within 30 seconds fails as a transport failure. A failure keeps no inner exception, so the text of
+  a connection or JSON fault can never reach a log through the exception. HTTP 429 is reported as a rate limit and 500 and above
+  as a server error, so the host can tell a wait from a refusal.
 
 A refused address stops the call before anything is sent, and the error names the setting and never repeats its value.
 
@@ -132,6 +136,9 @@ configured currency, pay it, return to the panel, and check that the invoice is 
 BTCPay invoice id.
 
 ## Development
+
+Run these inside a container with the repository's `.editorconfig` in the build, never against a developer's mounted working
+tree:
 
 ```bash
 dotnet restore Innovayse.Hostpanel.Plugins.BtcPay.sln
@@ -221,5 +228,6 @@ to the icon. This plugin is made and published by Innovayse.
   (kept only when it has the shape of one) and nothing else.
 - Store and invoice ids are accepted only in a safe shape and are escaped before they are put in a path.
 - The server address must be `https` and public, and the checkout link must lead to that server and to the new invoice.
-- An answer from another address than the configured server, and an answer over 256 KiB, is dropped unread.
+- An answer from another address than the configured server is dropped unread, and so is an answer that announces more than
+  256 KiB; an answer of unknown length is dropped as soon as it passes that size.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.

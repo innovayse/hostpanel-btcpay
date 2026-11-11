@@ -39,6 +39,10 @@ public sealed class PluginManifestTests
     /// <summary>
     /// Reads the manifest the way the SDK types describe it: camelCase names, enum names in any case.
     /// </summary>
+    /// <remarks>
+    /// The web defaults are used on purpose: they are how the host reads the same file (camelCase names, names
+    /// matched without regard to case), so a manifest that parses here parses there.
+    /// </remarks>
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },

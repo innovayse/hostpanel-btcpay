@@ -5,7 +5,10 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application.Interfaces;
 
 /// <summary>
 /// The calls this plugin makes to BTCPay Server. The application layer depends on this port, never on the HTTP client
-/// behind it.
+/// behind it. A call that fails raises one typed exception that names the operation, the kind of failure (a refusal,
+/// a limit, a fault of the server, an unknown invoice, an outage, an unreadable answer or an answer from another
+/// address), the HTTP status and BTCPay's error code, and carries no response body, no credential and no inner
+/// exception. The type is not named here because this layer never references the layer that raises it.
 /// </summary>
 internal interface IBtcPayApi
 {
@@ -17,6 +20,7 @@ internal interface IBtcPayApi
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The created invoice.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
+    /// <remarks>Fails with the typed exception above when BTCPay refuses the call or cannot be reached.</remarks>
     Task<BtcPayInvoice> CreateInvoiceAsync(
         PaymentInstruction instruction, BtcPayCurrency currency, CancellationToken ct);
 
@@ -26,5 +30,9 @@ internal interface IBtcPayApi
     /// <param name="invoiceId">The BTCPay invoice id.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The invoice.</returns>
+    /// <remarks>
+    /// Fails with the typed exception above when BTCPay refuses the call, does not know the invoice or cannot be
+    /// reached; the unknown invoice is the one failure a caller tells apart by its kind.
+    /// </remarks>
     Task<BtcPayInvoice> GetInvoiceAsync(string invoiceId, CancellationToken ct);
 }

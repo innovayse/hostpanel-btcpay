@@ -41,8 +41,9 @@ internal static class BtcPayServerUrls
     /// <summary>
     /// The address blocks a public server never uses. IPv4: this network, private networks, shared address space,
     /// loopback, link-local (cloud metadata lives there), the protocol assignment block, the three documentation
-    /// blocks, the benchmarking block, and multicast with everything reserved above it. IPv6: the unspecified and
-    /// loopback addresses with the deprecated IPv4 compatible block, the NAT64 block (it carries an IPv4 address), the
+    /// blocks, the deprecated 6to4 relay anycast block, the benchmarking block, and multicast with everything reserved
+    /// above it. IPv6: the unspecified and loopback addresses with the deprecated IPv4 compatible block, the NAT64
+    /// block and its local-use block (both carry an IPv4 address), Teredo (it carries an IPv4 address), the
     /// documentation block, 6to4 (it carries an IPv4 address), unique local, link-local, site-local and multicast.
     /// </summary>
     private static readonly BtcPayAddressRange[] ReservedRanges =
@@ -55,6 +56,7 @@ internal static class BtcPayServerUrls
         new(IPAddress.Parse("172.16.0.0"), 12),
         new(IPAddress.Parse("192.0.0.0"), 24),
         new(IPAddress.Parse("192.0.2.0"), 24),
+        new(IPAddress.Parse("192.88.99.0"), 24),
         new(IPAddress.Parse("192.168.0.0"), 16),
         new(IPAddress.Parse("198.18.0.0"), 15),
         new(IPAddress.Parse("198.51.100.0"), 24),
@@ -62,6 +64,8 @@ internal static class BtcPayServerUrls
         new(IPAddress.Parse("224.0.0.0"), 3),
         new(IPAddress.Parse("::"), 96),
         new(IPAddress.Parse("64:ff9b::"), 96),
+        new(IPAddress.Parse("64:ff9b:1::"), 48),
+        new(IPAddress.Parse("2001::"), 32),
         new(IPAddress.Parse("2001:db8::"), 32),
         new(IPAddress.Parse("2002::"), 16),
         new(IPAddress.Parse("fc00::"), 7),

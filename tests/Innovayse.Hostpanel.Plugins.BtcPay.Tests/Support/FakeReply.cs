@@ -15,4 +15,18 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Support;
 /// The address the answer finally comes from, as after a redirect; <see langword="null"/> for the address the request
 /// was sent to.
 /// </param>
-internal sealed record FakeReply(HttpStatusCode Status, string Body, Exception? Throws = null, Uri? From = null);
+/// <param name="Content">
+/// A body to answer with instead of one made from <paramref name="Body"/>, such as one that records how much of it was
+/// read; <see langword="null"/> to answer with <paramref name="Body"/>.
+/// </param>
+/// <param name="Interruption">
+/// Work to wait for before answering, given the token of the call, such as a wait that only the timeout ends;
+/// <see langword="null"/> to answer at once.
+/// </param>
+internal sealed record FakeReply(
+    HttpStatusCode Status,
+    string Body,
+    Exception? Throws = null,
+    Uri? From = null,
+    HttpContent? Content = null,
+    Func<CancellationToken, Task>? Interruption = null);

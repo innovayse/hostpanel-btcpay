@@ -5,7 +5,7 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Application;
 
 /// <summary>
 /// Refunds are not made by this plugin: a BTCPay refund is a pull payment the payer claims, so no call reports one
-/// done.
+/// done. The refusal comes back as a faulted task, not as a throw before the task exists.
 /// </summary>
 public sealed class BtcPayRefundTests
 {
@@ -18,9 +18,9 @@ public sealed class BtcPayRefundTests
     {
         var harness = new GatewayHarness();
 
-        var error = await Assert.ThrowsAsync<NotSupportedException>(
-            () => harness.Gateway.RefundAsync(BtcPaySamples.InvoiceId, 500, CancellationToken.None));
+        var pending = harness.Gateway.RefundAsync(BtcPaySamples.InvoiceId, 500, CancellationToken.None);
 
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() => pending);
         Assert.Contains("pull payment", error.Message, StringComparison.Ordinal);
         Assert.Empty(harness.Handler.Requests);
     }
@@ -35,9 +35,9 @@ public sealed class BtcPayRefundTests
         var harness = new GatewayHarness();
         var instruction = new RefundInstruction(BtcPaySamples.InvoiceId, 500, "refund-1", 0);
 
-        var error = await Assert.ThrowsAsync<NotSupportedException>(
-            () => harness.Gateway.RefundAsync(instruction, CancellationToken.None));
+        var pending = harness.Gateway.RefundAsync(instruction, CancellationToken.None);
 
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() => pending);
         Assert.Contains("pull payment", error.Message, StringComparison.Ordinal);
         Assert.Empty(harness.Handler.Requests);
     }

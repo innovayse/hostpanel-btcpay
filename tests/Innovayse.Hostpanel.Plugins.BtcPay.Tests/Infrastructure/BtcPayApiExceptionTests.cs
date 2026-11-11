@@ -25,6 +25,10 @@ public sealed class BtcPayApiExceptionTests
             "BTCPay GetInvoice failed: unreadable answer."),
         (BtcPayOperation.CreateInvoice, BtcPayFailureKind.Redirected, 0, null,
             "BTCPay CreateInvoice failed: answered from another address."),
+        (BtcPayOperation.GetInvoice, BtcPayFailureKind.RateLimited, 429, "too-many-requests",
+            "BTCPay GetInvoice failed: rate limited (HTTP 429) too-many-requests."),
+        (BtcPayOperation.CreateInvoice, BtcPayFailureKind.ServerError, 503, null,
+            "BTCPay CreateInvoice failed: server error (HTTP 503)."),
     ];
 
     /// <summary>
@@ -46,18 +50,19 @@ public sealed class BtcPayApiExceptionTests
     }
 
     /// <summary>
-    /// The inner exception that caused the failure is kept and does not change the message.
+    /// The failure has no inner exception, and its text is the message alone, so nothing a transport or JSON fault
+    /// quoted can reach a log through <see cref="object.ToString"/>.
     /// </summary>
     [Fact]
-    public void Constructor_WithInnerException_KeepsItWithoutPuttingItInTheMessage()
+    public void ToString_Failure_HoldsOnlyTheNameAndTheMessage()
     {
-        var cause = new HttpRequestException("secret-detail");
+        var error = new BtcPayApiException(BtcPayOperation.GetInvoice, BtcPayFailureKind.Transport);
 
-        var error = new BtcPayApiException(
-            BtcPayOperation.GetInvoice, BtcPayFailureKind.Transport, innerException: cause);
-
-        Assert.Same(cause, error.InnerException);
-        Assert.Equal("BTCPay GetInvoice failed: no usable response.", error.Message);
+        Assert.Null(error.InnerException);
+        Assert.Equal(
+            "Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Exceptions.BtcPayApiException: "
+            + "BTCPay GetInvoice failed: no usable response.",
+            error.ToString());
     }
 
     /// <summary>

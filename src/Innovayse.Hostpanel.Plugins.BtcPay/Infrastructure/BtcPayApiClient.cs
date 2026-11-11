@@ -21,7 +21,8 @@ internal sealed class BtcPayApiClient : IBtcPayApi
 {
     /// <summary>
     /// The most bytes of one answer the client reads, 256 KiB. An invoice is a few kilobytes, so a longer answer is not
-    /// the one the call promises; it is dropped without being read to the end, for a success and a failure alike.
+    /// the one the call promises, for a success and a failure alike. An answer that announces more is refused without a
+    /// byte of it being read; one that does not announce its length is dropped as soon as it passes the limit.
     /// </summary>
     public const int MaxResponseBytes = 262_144;
 
@@ -61,16 +62,23 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     private readonly ILogger _logger;
 
     /// <summary>
+    /// The clock the request timeout runs on, so a test can drive it.
+    /// </summary>
+    private readonly TimeProvider _time;
+
+    /// <summary>
     /// Initializes the client.
     /// </summary>
     /// <param name="http">HTTP client used for every call.</param>
     /// <param name="options">The server, the store and the API key.</param>
     /// <param name="logger">Structured logger.</param>
-    public BtcPayApiClient(HttpClient http, BtcPayClientOptions options, ILogger logger)
+    /// <param name="time">The clock the request timeout runs on.</param>
+    public BtcPayApiClient(HttpClient http, BtcPayClientOptions options, ILogger logger, TimeProvider time)
     {
         _http = http;
         _options = options;
         _logger = logger;
+        _time = time;
     }
 
     /// <inheritdoc/>
@@ -113,13 +121,20 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     }
 
     /// <summary>
-    /// Reads the body of an answer as UTF-8 text, but never more than <see cref="MaxResponseBytes"/> bytes.
+    /// Reads the body of an answer as UTF-8 text, but never more than <see cref="MaxResponseBytes"/> bytes. The answer
+    /// arrives with its headers read only (see <see cref="SendAsync"/>), so the body is still on the wire when this
+    /// starts: a body that announces more than the limit is refused with none of it read.
     /// </summary>
     /// <param name="content">The body of the answer.</param>
     /// <param name="ct">Cancellation token, including the timeout of the call.</param>
     /// <returns>The text, or <see langword="null"/> when the body is longer than the limit.</returns>
     private static async Task<string?> ReadCappedAsync(HttpContent content, CancellationToken ct)
     {
+        if (content.Headers.ContentLength > MaxResponseBytes)
+        {
+            return null;
+        }
+
         await using var stream = await content.ReadAsStreamAsync(ct);
         using var buffer = new MemoryStream();
         var chunk = new byte[ReadChunkBytes];
@@ -172,9 +187,10 @@ internal sealed class BtcPayApiClient : IBtcPayApi
                 ?? throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
             return wire.ToDomain();
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer, innerException: ex);
+            // The fault is dropped, not chained: its text can quote the body.
+            throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
         }
     }
 
@@ -205,12 +221,14 @@ internal sealed class BtcPayApiClient : IBtcPayApi
             request.Content = new StringContent(jsonBody, Encoding.UTF8, JsonMediaType);
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(RequestTimeout);
+        using var timer = new CancellationTokenSource(RequestTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
         try
         {
+            // The headers only: with the default the client reads the whole body into memory before it returns, which
+            // would make the limit on the body below no limit at all.
             using var response = await _http.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!StaysOnServer(response, address))
             {
                 _logger.LogWarning(
@@ -218,7 +236,7 @@ internal sealed class BtcPayApiClient : IBtcPayApi
                 throw new BtcPayApiException(operation, BtcPayFailureKind.Redirected);
             }
 
-            var text = await ReadCappedAsync(response.Content, timeout.Token);
+            var text = await ReadCappedAsync(response.Content, linked.Token);
             if (text is null)
             {
                 _logger.LogWarning(
@@ -233,16 +251,17 @@ internal sealed class BtcPayApiClient : IBtcPayApi
 
             throw Failure(operation, response.StatusCode, text);
         }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // Only the timeout fired: the caller did not cancel.
             _logger.LogWarning("BTCPay {Operation} timed out", operation);
-            throw new BtcPayApiException(operation, BtcPayFailureKind.Transport, innerException: ex);
+            throw new BtcPayApiException(operation, BtcPayFailureKind.Transport);
         }
         catch (HttpRequestException ex)
         {
+            // Only the type is logged and nothing is chained: the text of the fault can quote the address.
             _logger.LogWarning("BTCPay {Operation} could not reach the server: {Reason}", operation, ex.GetType().Name);
-            throw new BtcPayApiException(operation, BtcPayFailureKind.Transport, innerException: ex);
+            throw new BtcPayApiException(operation, BtcPayFailureKind.Transport);
         }
     }
 
@@ -268,6 +287,22 @@ internal sealed class BtcPayApiClient : IBtcPayApi
             return new BtcPayApiException(operation, BtcPayFailureKind.InvoiceNotFound, (int)status, code);
         }
 
-        return new BtcPayApiException(operation, BtcPayFailureKind.Refused, (int)status, code);
+        return new BtcPayApiException(operation, KindOf(status), (int)status, code);
+    }
+
+    /// <summary>
+    /// Sorts a failure status into the kind a caller can act on: a limit and a fault of the server can pass, any other
+    /// status is a refusal.
+    /// </summary>
+    /// <param name="status">The HTTP status of the failure answer.</param>
+    /// <returns>The failure kind.</returns>
+    private static BtcPayFailureKind KindOf(HttpStatusCode status)
+    {
+        return status switch
+        {
+            HttpStatusCode.TooManyRequests => BtcPayFailureKind.RateLimited,
+            >= HttpStatusCode.InternalServerError => BtcPayFailureKind.ServerError,
+            _ => BtcPayFailureKind.Refused,
+        };
     }
 }

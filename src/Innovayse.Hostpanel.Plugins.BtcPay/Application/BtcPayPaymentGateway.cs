@@ -52,6 +52,11 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     private readonly HttpClient _http;
 
     /// <summary>
+    /// The clock the request timeout of every call runs on.
+    /// </summary>
+    private readonly TimeProvider _time;
+
+    /// <summary>
     /// Initializes the gateway; called by the plugin activator through its public constructor.
     /// </summary>
     /// <param name="configuration">Composed configuration carrying the integration settings.</param>
@@ -59,23 +64,26 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// <param name="httpClientFactory">Factory for the outbound HTTP client.</param>
     public BtcPayPaymentGateway(
         IConfiguration configuration, ILogger<BtcPayPaymentGateway> logger, IHttpClientFactory httpClientFactory)
-        : this(configuration, logger, httpClientFactory.CreateClient(PluginId))
+        : this(configuration, logger, httpClientFactory.CreateClient(PluginId), TimeProvider.System)
     {
     }
 
     /// <summary>
-    /// Test seam: initializes the gateway with an explicit HTTP client. Internal on purpose, so the activator only ever
-    /// sees the factory constructor (a bare <see cref="HttpClient"/> is not registered for injection).
+    /// Test seam: initializes the gateway with an explicit HTTP client and the clock its request timeouts run on.
+    /// Internal on purpose, so the activator only ever sees the factory constructor (a bare <see cref="HttpClient"/> is
+    /// not registered for injection).
     /// </summary>
     /// <param name="configuration">Composed configuration carrying the integration settings.</param>
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClient">HTTP client used for BTCPay calls.</param>
+    /// <param name="time">The clock the request timeout of every call runs on; tests drive it.</param>
     internal BtcPayPaymentGateway(
-        IConfiguration configuration, ILogger<BtcPayPaymentGateway> logger, HttpClient httpClient)
+        IConfiguration configuration, ILogger<BtcPayPaymentGateway> logger, HttpClient httpClient, TimeProvider time)
         : base(PluginId, configuration, logger)
     {
         _logger = logger;
         _http = httpClient;
+        _time = time;
     }
 
     /// <inheritdoc/>
@@ -143,21 +151,23 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     }
 
     /// <inheritdoc/>
-    /// <exception cref="NotSupportedException">
-    /// Always: a BTCPay refund is a pull payment the payer claims, never a refund that is done when the call returns.
-    /// </exception>
+    /// <returns>
+    /// Always a faulted task holding a <see cref="NotSupportedException"/>: a BTCPay refund is a pull payment the payer
+    /// claims, never a refund that is done when the call returns.
+    /// </returns>
     public Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
     {
-        throw new NotSupportedException(RefundNotSupported);
+        return Task.FromException<string>(new NotSupportedException(RefundNotSupported));
     }
 
     /// <inheritdoc/>
-    /// <exception cref="NotSupportedException">
-    /// Always: a BTCPay refund is a pull payment the payer claims, never a refund that is done when the call returns.
-    /// </exception>
+    /// <returns>
+    /// Always a faulted task holding a <see cref="NotSupportedException"/>: a BTCPay refund is a pull payment the payer
+    /// claims, never a refund that is done when the call returns.
+    /// </returns>
     public Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
     {
-        throw new NotSupportedException(RefundNotSupported);
+        return Task.FromException<string>(new NotSupportedException(RefundNotSupported));
     }
 
     /// <summary>
@@ -202,7 +212,7 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// <returns>A configured <see cref="IBtcPayApi"/>.</returns>
     private IBtcPayApi CreateClient(BtcPayClientOptions options)
     {
-        return new BtcPayApiClient(_http, options, _logger);
+        return new BtcPayApiClient(_http, options, _logger, _time);
     }
 
     /// <summary>

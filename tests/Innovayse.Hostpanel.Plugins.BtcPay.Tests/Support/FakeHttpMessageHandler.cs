@@ -46,6 +46,38 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     }
 
     /// <summary>
+    /// Sets up a reply whose body is the given content, optionally reaching the plugin as if a redirect had led from
+    /// the route to another address.
+    /// </summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="status">The status to answer.</param>
+    /// <param name="content">The body to answer with.</param>
+    /// <param name="finalAddress">
+    /// The address the answer finally comes from, or <see langword="null"/> for the address the request was sent to.
+    /// </param>
+    public void ReplyWithContent(
+        HttpMethod method, string path, HttpStatusCode status, HttpContent content, Uri? finalAddress = null)
+    {
+        Enqueue(method, path, new FakeReply(status, string.Empty, From: finalAddress, Content: content));
+    }
+
+    /// <summary>
+    /// Sets up a route that never answers on its own: the call waits until its token is cancelled, which only the
+    /// timeout or the caller does.
+    /// </summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    public void Stall(HttpMethod method, string path)
+    {
+        Enqueue(
+            method,
+            path,
+            new FakeReply(
+                HttpStatusCode.OK, string.Empty, Interruption: token => Task.Delay(Timeout.InfiniteTimeSpan, token)));
+    }
+
+    /// <summary>
     /// Sets up a route that fails the way a broken connection or a timeout does, by throwing instead of answering.
     /// </summary>
     /// <param name="method">The HTTP method of the route.</param>
@@ -87,9 +119,14 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
             throw reply.Throws;
         }
 
+        if (reply.Interruption is not null)
+        {
+            await reply.Interruption(cancellationToken);
+        }
+
         return new HttpResponseMessage(reply.Status)
         {
-            Content = new StringContent(reply.Body, Encoding.UTF8, "application/json"),
+            Content = reply.Content ?? new StringContent(reply.Body, Encoding.UTF8, "application/json"),
             RequestMessage = reply.From is null ? request : new HttpRequestMessage(request.Method, reply.From),
         };
     }
