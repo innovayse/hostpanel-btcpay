@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to this plugin are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-12
+
+### Added
+
+- First release: a BTCPay Server payment gateway built on `Hostpanel.Sdk` 3.5.0 that talks to the merchant's own server through the Greenfield API.
+- Start a payment: an invoice for the exact fiat amount of the host invoice, in the configured currency, with the order number and description as metadata. The checkout link BTCPay returns must be `https`, carry no credentials, be on the configured server and name the invoice just created.
+- Read the status: `Settled` is paid only when the answer names the requested invoice, the configured currency and a positive price that fits the minor unit exactly. The price is the fiat price of the invoice, never what was paid in coins. A late, overpaid or merchant marked settlement is paid; a settlement BTCPay marks as partial or invalid, or words in a way nobody knows, stays pending and a warning is logged. `Expired` and `Invalid` are declined, with a warning when money arrived for them. Everything else is pending.
+- A truly unknown invoice (404 with the `invoice-not-found` code) is declined. Any other failure, an unknown store included, is raised so the host asks again.
+- Refunds are not made by the plugin. A BTCPay refund is a pull payment the payer claims, so `RefundAsync` throws `NotSupportedException` and calls nothing.
+- The server address must be an absolute `https` address without user info, query or fragment, and its host must be public: loopback, private, link-local and reserved addresses and names that only resolve inside a network are refused.
+- No webhook: payments settle through the host's status polling, which reads the server's own state each time.
+- Settings: server address, store ID, API key and currency, with English, Russian and Armenian labels.
+- Marketplace listing: a cover and three screenshots in `screenshots/`, with their editable sources in `design/`.
+- The plugin icon, the cover and the screenshots use the official BTCPay Server logo, with its shapes and colours unchanged.
