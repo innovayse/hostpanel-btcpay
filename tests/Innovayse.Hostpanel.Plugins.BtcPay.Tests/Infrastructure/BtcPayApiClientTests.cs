@@ -254,8 +254,7 @@ public sealed class BtcPayApiClientTests
     [Fact]
     public async Task GetInvoiceAsync_BrokenConnection_IsATransportFailureWithoutTheFaultDetail()
     {
-        _handler.Fail(
-            HttpMethod.Get, BtcPaySamples.InvoicePath, new HttpRequestException("secret-detail " + ApiKey));
+        _handler.Fail(HttpMethod.Get, BtcPaySamples.InvoicePath, new HttpRequestException("secret-detail " + ApiKey));
 
         var error = await Assert.ThrowsAsync<BtcPayApiException>(
             () => _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, CancellationToken.None));
