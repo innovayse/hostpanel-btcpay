@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.BtcPay.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.BtcPay.Domain;
@@ -15,7 +17,8 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure;
 
 /// <summary>
 /// Low-level HTTP client for the Greenfield invoices API of the merchant's BTCPay Server. It turns every failure into a
-/// <see cref="BtcPayApiException"/> and never logs or reports the API key or a response body.
+/// <see cref="BtcPayApiException"/> and never logs or reports the API key or a response body. The bounded call, the
+/// bounded read and the check of the answering host are the shared <see cref="PluginHttp"/>.
 /// </summary>
 internal sealed class BtcPayApiClient : IBtcPayApi
 {
@@ -35,11 +38,6 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     /// The authorization scheme of the API key: <c>Authorization: token &lt;key&gt;</c>.
     /// </summary>
     private const string TokenScheme = "token";
-
-    /// <summary>
-    /// The size of one read from the answer stream, in bytes.
-    /// </summary>
-    private const int ReadChunkBytes = 8_192;
 
     /// <summary>
     /// The longest one call may take before it counts as a transport failure.
@@ -62,9 +60,9 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     private readonly ILogger _logger;
 
     /// <summary>
-    /// The clock the request timeout runs on, so a test can drive it.
+    /// The shared helper that bounds every call and every body read; it runs on the clock the client was given.
     /// </summary>
-    private readonly TimeProvider _time;
+    private readonly PluginHttp _plugin;
 
     /// <summary>
     /// Initializes the client.
@@ -78,7 +76,7 @@ internal sealed class BtcPayApiClient : IBtcPayApi
         _http = http;
         _options = options;
         _logger = logger;
-        _time = time;
+        _plugin = new PluginHttp(time);
     }
 
     /// <inheritdoc/>
@@ -105,51 +103,28 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     }
 
     /// <summary>
-    /// Tells whether an answer came from the address the request was sent to. The shared HTTP client follows redirects,
-    /// so a public server could send the call on to an address inside the host's own network; the final scheme, host
-    /// and port must still be the configured server's.
+    /// Reads the body of an answer as UTF-8 text, but never more than <see cref="MaxResponseBytes"/> bytes, with the
+    /// bounded read of the shared helper. The answer arrives with its headers read only (see <see cref="SendAsync"/>),
+    /// so the body is still on the wire when this starts: a body that announces more than the limit is refused with
+    /// none of it read.
     /// </summary>
-    /// <param name="response">The answer.</param>
-    /// <param name="address">The address the request was sent to.</param>
-    /// <returns><see langword="true"/> when the answer was produced by the same scheme, host and port.</returns>
-    private static bool StaysOnServer(HttpResponseMessage response, Uri address)
-    {
-        return response.RequestMessage?.RequestUri is { IsAbsoluteUri: true } final
-            && final.Scheme == address.Scheme
-            && string.Equals(final.Host, address.Host, StringComparison.OrdinalIgnoreCase)
-            && final.Port == address.Port;
-    }
-
-    /// <summary>
-    /// Reads the body of an answer as UTF-8 text, but never more than <see cref="MaxResponseBytes"/> bytes. The answer
-    /// arrives with its headers read only (see <see cref="SendAsync"/>), so the body is still on the wire when this
-    /// starts: a body that announces more than the limit is refused with none of it read.
-    /// </summary>
-    /// <param name="content">The body of the answer.</param>
-    /// <param name="ct">Cancellation token, including the timeout of the call.</param>
+    /// <param name="response">The answer, whose headers have arrived.</param>
+    /// <param name="ct">Cancellation token of the caller.</param>
     /// <returns>The text, or <see langword="null"/> when the body is longer than the limit.</returns>
-    private static async Task<string?> ReadCappedAsync(HttpContent content, CancellationToken ct)
+    /// <exception cref="PluginHttpException">
+    /// The connection broke or the deadline passed while the body was read.
+    /// </exception>
+    private async Task<string?> ReadCappedAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        if (content.Headers.ContentLength > MaxResponseBytes)
+        try
+        {
+            var bytes = await _plugin.ReadBoundedAsync(response, MaxResponseBytes, RequestTimeout, ct);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        catch (PluginHttpException ex) when (ex.Fault == PluginHttpFault.TooLarge)
         {
             return null;
         }
-
-        await using var stream = await content.ReadAsStreamAsync(ct);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[ReadChunkBytes];
-        int read;
-        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
-        {
-            if (buffer.Length + read > MaxResponseBytes)
-            {
-                return null;
-            }
-
-            buffer.Write(chunk, 0, read);
-        }
-
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     /// <summary>
@@ -221,21 +196,14 @@ internal sealed class BtcPayApiClient : IBtcPayApi
             request.Content = new StringContent(jsonBody, Encoding.UTF8, JsonMediaType);
         }
 
-        using var timer = new CancellationTokenSource(RequestTimeout, _time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
         try
         {
-            // The headers only: with the default the client reads the whole body into memory before it returns, which
-            // would make the limit on the body below no limit at all.
-            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-            if (!StaysOnServer(response, address))
-            {
-                _logger.LogWarning(
-                    "BTCPay {Operation} was answered from another address, so the answer was dropped", operation);
-                throw new BtcPayApiException(operation, BtcPayFailureKind.Redirected);
-            }
+            using var response = await _plugin.SendAsync(_http, request, RequestTimeout, ct);
 
-            var text = await ReadCappedAsync(response.Content, linked.Token);
+            // The shared HTTP client follows redirects, so a public server could send the call on to an address inside
+            // the host's own network; the final scheme, host and port must still be the configured server's.
+            PluginHttp.EnsureFinalHost(response, address);
+            var text = await ReadCappedAsync(response, ct);
             if (text is null)
             {
                 _logger.LogWarning(
@@ -250,18 +218,33 @@ internal sealed class BtcPayApiClient : IBtcPayApi
 
             throw Failure(operation, response.StatusCode, text);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (PluginHttpException fault)
         {
-            // Only the timeout fired: the caller did not cancel.
-            _logger.LogWarning("BTCPay {Operation} timed out", operation);
-            throw new BtcPayApiException(operation, BtcPayFailureKind.Transport);
+            throw FromFault(operation, fault.Fault);
         }
-        catch (HttpRequestException ex)
+    }
+
+    /// <summary>
+    /// Turns a fault of the shared HTTP helper into this plugin's own exception, the one place the two are mapped. The
+    /// fault carries no cause, so the log names the fault and nothing that was sent or received.
+    /// </summary>
+    /// <param name="operation">What was being done.</param>
+    /// <param name="fault">What the helper reports went wrong.</param>
+    /// <returns>The exception.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="fault"/> is not one the shared helper raises here; an oversized body is handled by
+    /// <see cref="ReadCappedAsync"/>.
+    /// </exception>
+    private BtcPayApiException FromFault(BtcPayOperation operation, PluginHttpFault fault)
+    {
+        _logger.LogWarning("BTCPay {Operation} failed: {Fault}", operation, fault);
+        return fault switch
         {
-            // Only the type is logged and nothing is chained: the text of the fault can quote the address.
-            _logger.LogWarning("BTCPay {Operation} could not reach the server: {Reason}", operation, ex.GetType().Name);
-            throw new BtcPayApiException(operation, BtcPayFailureKind.Transport);
-        }
+            PluginHttpFault.UnexpectedHost => new BtcPayApiException(operation, BtcPayFailureKind.Redirected),
+            PluginHttpFault.Transport or PluginHttpFault.TimedOut =>
+                new BtcPayApiException(operation, BtcPayFailureKind.Transport),
+            _ => throw new ArgumentOutOfRangeException(nameof(fault), fault, "Unknown HTTP fault."),
+        };
     }
 
     /// <summary>

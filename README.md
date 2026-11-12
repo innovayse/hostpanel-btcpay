@@ -11,7 +11,7 @@ accepts; the plugin reports the payment to the host. It uses the Greenfield API 
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `btcpay`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.5.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
