@@ -1,5 +1,4 @@
 using System.Net;
-using System.Reflection;
 using Hostpanel.Sdk.Plugins.Enums;
 using Innovayse.Hostpanel.Plugins.BtcPay.Application;
 using Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
@@ -11,7 +10,8 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Application;
 
 /// <summary>
 /// How the gateway is put together: the public constructor the host's activator calls takes its HTTP client from the
-/// host's factory and runs on the system clock, and the clock a gateway is given is the one its calls time out on.
+/// host's factory, and the clock a gateway is given is the one its calls time out on. The system clock the public
+/// constructor uses has no effect a test can see without waiting out the real request timeout, so it is not tested.
 /// </summary>
 public sealed class BtcPayGatewayConstructionTests
 {
@@ -20,12 +20,6 @@ public sealed class BtcPayGatewayConstructionTests
     /// and so is written out here instead of being read from the code under test.
     /// </summary>
     private const string HostClientName = "btcpay";
-
-    /// <summary>
-    /// The name of the private field that holds the clock. The clock has no effect a test can see without waiting out
-    /// the real request timeout, so the one test that names the system clock reads the field.
-    /// </summary>
-    private const string ClockFieldName = "_time";
 
     /// <summary>
     /// Builds a gateway through the public constructor, the way the host's activator does.
@@ -58,21 +52,6 @@ public sealed class BtcPayGatewayConstructionTests
         Assert.Equal(GatewayPaymentState.Pending, status.State);
         Assert.Equal(BtcPaySamples.InvoicePath, Assert.Single(handler.Requests).Path);
         Assert.Single(factory.RequestedNames);
-    }
-
-    /// <summary>
-    /// The public constructor puts the system clock in the gateway, not a clock a test can move.
-    /// </summary>
-    [Fact]
-    public void Constructor_HostFactory_RunsOnTheSystemClock()
-    {
-        var gateway = CreateThroughTheHost(new FakeHttpClientFactory(new HttpClient(new FakeHttpMessageHandler())));
-
-        var clock = typeof(BtcPayPaymentGateway).GetField(
-            ClockFieldName, BindingFlags.Instance | BindingFlags.NonPublic);
-
-        Assert.NotNull(clock);
-        Assert.Same(TimeProvider.System, clock.GetValue(gateway));
     }
 
     /// <summary>

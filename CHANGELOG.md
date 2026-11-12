@@ -10,8 +10,9 @@ All notable changes to this plugin are documented here. The format follows
 
 - The README and the 1.0.0 notes now say what `RefundAsync` does: both overloads return a task that fails with
   `NotSupportedException`, they do not throw when called. The behaviour did not change.
-- The tests pin the public constructor the host calls: it asks the host factory for the HTTP client named `btcpay`, it
-  runs on the system clock, and the calls of a gateway time out on the clock the gateway was given.
+- The tests pin the public constructor the host calls: it asks the host factory for the HTTP client named `btcpay`, and
+  the calls of a gateway time out on the clock the gateway was given. The test that read the private clock field by
+  reflection is gone, since the system clock has no effect a test can observe.
 - Three statements that fit on one line of 120 characters are no longer split.
 
 ## [1.0.0] - 2026-11-12
