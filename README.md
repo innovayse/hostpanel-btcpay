@@ -105,10 +105,10 @@ reads, so the warning stays in the log for as long as the invoice stays in that 
 
 ## Refunds
 
-Refunds are not made by this plugin. A BTCPay refund is a **pull payment** that the payer claims in their own wallet, so it is not
-a refund that is done when the API call returns, and the host would record it as done. Both `RefundAsync` overloads throw
-`NotSupportedException` and call nothing, so the host can never record a refund that did not happen. Create the refund in BTCPay
-Server, then record it in the panel.
+Refunds are not made by this plugin. A BTCPay refund is a **pull payment** that the payer claims in their own wallet, so
+it is not a refund that is done when the API call returns, and the host would record it as done. Both `RefundAsync`
+overloads return a task that fails with `NotSupportedException` and call nothing, so the host can never record a refund
+that did not happen. Create the refund in BTCPay Server, then record it in the panel.
 
 The plugin does not implement `IPaymentCancelPlugin`: an unpaid invoice needs no call and expires on the server.
 

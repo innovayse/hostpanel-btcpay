@@ -227,8 +227,7 @@ internal sealed class BtcPayApiClient : IBtcPayApi
         {
             // The headers only: with the default the client reads the whole body into memory before it returns, which
             // would make the limit on the body below no limit at all.
-            using var response = await _http.SendAsync(
-                request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (!StaysOnServer(response, address))
             {
                 _logger.LogWarning(

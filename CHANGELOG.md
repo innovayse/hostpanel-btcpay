@@ -6,6 +6,14 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The README and the 1.0.0 notes now say what `RefundAsync` does: both overloads return a task that fails with
+  `NotSupportedException`, they do not throw when called. The behaviour did not change.
+- The tests pin the public constructor the host calls: it asks the host factory for the HTTP client named `btcpay`, it
+  runs on the system clock, and the calls of a gateway time out on the clock the gateway was given.
+- Three statements that fit on one line of 120 characters are no longer split.
+
 ## [1.0.0] - 2026-11-12
 
 ### Added
@@ -14,7 +22,7 @@ All notable changes to this plugin are documented here. The format follows
 - Start a payment: an invoice for the exact fiat amount of the host invoice, in the configured currency, with the order number and description as metadata. The checkout link BTCPay returns must be `https`, carry no credentials, be on the configured server and name the invoice just created.
 - Read the status: `Settled` is paid only when the answer names the requested invoice, the configured currency and a positive price that fits the minor unit exactly. The price is the fiat price of the invoice, never what was paid in coins. A late or overpaid settlement is paid; a merchant marked settlement is paid and a warning is logged, because no coins need have arrived; a settlement BTCPay marks as partial or invalid, or words in a way nobody knows, stays pending and a warning is logged. Status words are matched exactly, so `settled` is not `Settled`, and the raw status handed to the host is built from the names of the statuses the plugin understood, with `Unknown` for any other word. `Expired` and `Invalid` are declined, with a warning when money arrived for them. Everything else is pending.
 - A truly unknown invoice (404 with the `invoice-not-found` code) is declined. Any other failure, an unknown store included, is raised so the host asks again.
-- Refunds are not made by the plugin. A BTCPay refund is a pull payment the payer claims, so `RefundAsync` throws `NotSupportedException` and calls nothing.
+- Refunds are not made by the plugin. A BTCPay refund is a pull payment the payer claims, so both `RefundAsync` overloads return a task that fails with `NotSupportedException` and call nothing.
 - The server address must be an absolute `https` address without user info, query or fragment, and its host must be public: loopback, private, link-local, documentation, benchmarking, NAT64, 6to4 and otherwise reserved addresses, and names that only resolve inside a network or nowhere at all (`.test`, `.example`, `.invalid`), are refused. An answer that finally comes from another scheme, host or port than the configured server, and an answer that announces more than 256 KiB, is dropped unread; one of unknown length is dropped as soon as it passes that size. Also refused: the 6to4 relay block, Teredo and the local-use NAT64 block.
 - A call that gets no answer in 30 seconds fails as a transport failure, on a clock the tests can drive. A failure keeps no inner exception. HTTP 429 and 500 and above are raised as a rate limit and a server error, never as a refusal.
 - No webhook: payments settle through the host's status polling, which reads the server's own state each time.
