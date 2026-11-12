@@ -1,4 +1,5 @@
 using System.Net;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.BtcPay.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure;
 using Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Configuration;
@@ -266,7 +267,7 @@ public sealed class BtcPayApiClientTests
         Assert.DoesNotContain(ApiKey, error.ToString(), StringComparison.Ordinal);
         var warning = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
-        Assert.Equal("BTCPay GetInvoice could not reach the server: HttpRequestException", warning.Message);
+        Assert.Equal("BTCPay GetInvoice failed: Transport", warning.Message);
     }
 
     /// <summary>
@@ -288,7 +289,7 @@ public sealed class BtcPayApiClientTests
         Assert.DoesNotContain(ApiKey, error.ToString(), StringComparison.Ordinal);
         var warning = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
-        Assert.Equal("BTCPay GetInvoice timed out", warning.Message);
+        Assert.Equal("BTCPay GetInvoice failed: TimedOut", warning.Message);
     }
 
     /// <summary>
@@ -335,7 +336,21 @@ public sealed class BtcPayApiClientTests
         Assert.Equal(0, content.BytesRead);
         var warning = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Warning, warning.Level);
-        Assert.Equal("BTCPay GetInvoice was answered from another address, so the answer was dropped", warning.Message);
+        Assert.Equal("BTCPay GetInvoice failed: UnexpectedHost", warning.Message);
+    }
+
+    /// <summary>
+    /// The client the host gives the plugin does not follow a redirect, so a 3xx answer reaches the plugin as it is and
+    /// the API key is never sent on to the address it names. The shared contract check proves it for a client built the
+    /// way the host builds one.
+    /// </summary>
+    /// <returns>A task that completes when the check has passed.</returns>
+    [Fact]
+    public async Task Client_TheHostsHttpClient_DoesNotFollowARedirect()
+    {
+        await PluginHttpContract.AssertRedirectIsNotFollowedAsync(
+            () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }),
+            CancellationToken.None);
     }
 
     /// <summary>

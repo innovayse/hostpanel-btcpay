@@ -4,10 +4,16 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.1]
 
 ### Changed
 
+- Built against `Hostpanel.Sdk` 3.7.0 (the pin moved from 3.5.0).
+- The API client uses the SDK `PluginHttp` for the bounded call with its deadline, the bounded read of the body and the
+  check of the host that answered, and no longer keeps its own copies. A refused or dropped connection, a call past its
+  deadline and an answer from another address arrive as a `PluginHttpException` and are mapped to the plugin's own
+  failure kinds in one place. The warning for such a failure now names the fault instead of the exception type. The
+  tests add `PluginHttpContract.AssertRedirectIsNotFollowedAsync`.
 - The README and the 1.0.0 notes now say what `RefundAsync` does: both overloads return a task that fails with
   `NotSupportedException`, they do not throw when called. The behaviour did not change.
 - The tests pin the public constructor the host calls: it asks the host factory for the HTTP client named `btcpay`, and
