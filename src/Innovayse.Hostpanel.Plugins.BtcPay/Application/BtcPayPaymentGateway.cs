@@ -283,6 +283,7 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, I
         }
 
         try
+        {
             return await client.CountEnabledPaymentMethodsAsync(ct) > 0
                 ? new PluginStatusReport(
                     PluginHealth.Healthy,
@@ -455,8 +456,8 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, I
 
         return new BtcPayCheckoutOptions(
             ConfiguredNumber(BtcPayConfigKeys.PaymentTolerance, 0m, MaxPaymentTolerance),
-            (int?)ConfiguredWholeNumber(BtcPayConfigKeys.ExpirationMinutes),
-            (int?)ConfiguredWholeNumber(BtcPayConfigKeys.MonitoringMinutes),
+            ConfiguredWholeNumber(BtcPayConfigKeys.ExpirationMinutes),
+            ConfiguredWholeNumber(BtcPayConfigKeys.MonitoringMinutes),
             policy,
             defaultMethod,
             ConfiguredPaymentMethods());
@@ -516,11 +517,16 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, I
     /// <param name="key">The setting key.</param>
     /// <returns>The minutes, or <see langword="null"/> when the setting is empty.</returns>
     /// <exception cref="InvalidOperationException">The setting is not a whole number in that range.</exception>
-    private decimal? ConfiguredWholeNumber(string key)
+    private int? ConfiguredWholeNumber(string key)
     {
         var value = ConfiguredNumber(key, 1m, MaxMinutes);
-        return value is null || value == decimal.Truncate(value.Value)
-            ? value
+        if (value is null)
+        {
+            return null;
+        }
+
+        return value == decimal.Truncate(value.Value)
+            ? (int)value.Value
             : throw new InvalidOperationException($"BTCPay: the '{key}' setting must be a whole number of minutes.");
     }
 

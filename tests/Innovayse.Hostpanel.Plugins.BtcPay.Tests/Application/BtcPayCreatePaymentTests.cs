@@ -36,7 +36,6 @@ public sealed class BtcPayCreatePaymentTests
         harness.Handler.Reply(HttpMethod.Post, BtcPaySamples.InvoicesPath, HttpStatusCode.OK, body);
     }
 
-
     /// <summary>
     /// Finds the one request that created an invoice, whatever lookups came before it.
     /// </summary>
@@ -46,6 +45,7 @@ public sealed class BtcPayCreatePaymentTests
     {
         return Assert.Single(harness.Handler.Requests, request => request.Method == HttpMethod.Post);
     }
+
     /// <summary>
     /// Reads the one request the gateway sent and parses its JSON body.
     /// </summary>
