@@ -466,4 +466,115 @@ public sealed class BtcPayApiClientTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => _client.GetInvoiceAsync(BtcPaySamples.InvoiceId, cancellation.Token));
     }
+
+    /// <summary>
+    /// The invoices of an order number are read from the invoices path with the order number in the query, and every
+    /// invoice of the list is mapped.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task FindInvoicesAsync_Call_ReadsTheListFromTheQueryOfTheInvoicesPath()
+    {
+        _handler.Reply(
+            HttpMethod.Get,
+            BtcPaySamples.InvoicesPath,
+            HttpStatusCode.OK,
+            "[" + BtcPaySamples.Invoice("New") + "," + BtcPaySamples.Invoice("Expired", id: "Other") + "]");
+
+        var invoices = await _client.FindInvoicesAsync("ORD-1", CancellationToken.None);
+
+        var request = Assert.Single(_handler.Requests);
+        Assert.Equal(BtcPaySamples.InvoicesPath, request.Path);
+        Assert.Equal("?orderId=ORD-1&take=10", request.Query);
+        Assert.Equal("token " + ApiKey, request.Headers["Authorization"]);
+        Assert.Equal(new[] { BtcPaySamples.InvoiceId, "Other" }, invoices.Select(invoice => invoice.Id).ToArray());
+    }
+
+    /// <summary>
+    /// An empty list is no invoice, and a JSON null inside the list is dropped.
+    /// </summary>
+    /// <param name="body">The list.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[null]")]
+    public async Task FindInvoicesAsync_EmptyList_IsNoInvoice(string body)
+    {
+        _handler.Reply(HttpMethod.Get, BtcPaySamples.InvoicesPath, HttpStatusCode.OK, body);
+
+        var invoices = await _client.FindInvoicesAsync("ORD-1", CancellationToken.None);
+
+        Assert.Empty(invoices);
+    }
+
+    /// <summary>
+    /// An answer that is not a list is unreadable and keeps no body text.
+    /// </summary>
+    /// <param name="body">The answer.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("{\"not\":\"a list\"}")]
+    [InlineData("<html>secret-body-text</html>")]
+    [InlineData("null")]
+    public async Task FindInvoicesAsync_AnswerThatIsNotAList_IsUnreadable(string body)
+    {
+        _handler.Reply(HttpMethod.Get, BtcPaySamples.InvoicesPath, HttpStatusCode.OK, body);
+
+        var error = await Assert.ThrowsAsync<BtcPayApiException>(
+            () => _client.FindInvoicesAsync("ORD-1", CancellationToken.None));
+
+        Assert.Equal(BtcPayFailureKind.UnreadableAnswer, error.Kind);
+        Assert.DoesNotContain("secret-body-text", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The key is checked with a read of the key that makes the call, and a rejection is a typed refusal.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CheckApiKeyAsync_RejectedKey_RaisesARefusal()
+    {
+        _handler.Reply(
+            HttpMethod.Get,
+            "/api/v1/api-keys/current",
+            HttpStatusCode.Unauthorized,
+            BtcPaySamples.Error("unauthorized"));
+
+        var error = await Assert.ThrowsAsync<BtcPayApiException>(() => _client.CheckApiKeyAsync(CancellationToken.None));
+
+        Assert.Equal(BtcPayFailureKind.Refused, error.Kind);
+        Assert.Equal(401, error.HttpStatus);
+        Assert.Equal("token " + ApiKey, Assert.Single(_handler.Requests).Headers["Authorization"]);
+    }
+
+    /// <summary>
+    /// A key that is accepted passes the check without a result.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CheckApiKeyAsync_AcceptedKey_Completes()
+    {
+        _handler.Reply(HttpMethod.Get, "/api/v1/api-keys/current", HttpStatusCode.OK, "{}");
+
+        await _client.CheckApiKeyAsync(CancellationToken.None);
+
+        Assert.Single(_handler.Requests);
+    }
+
+    /// <summary>
+    /// Only the payment methods that are not switched off are counted, and a method with no switch counts as enabled.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CountEnabledPaymentMethodsAsync_List_CountsTheEnabledOnes()
+    {
+        var path = "/api/v1/stores/" + BtcPaySamples.StoreId + "/payment-methods";
+        _handler.Reply(
+            HttpMethod.Get, path, HttpStatusCode.OK, "[{\"enabled\":true},{\"enabled\":false},{},{\"enabled\":true}]");
+
+        var count = await _client.CountEnabledPaymentMethodsAsync(CancellationToken.None);
+
+        Assert.Equal(3, count);
+        Assert.Equal("?onlyEnabled=true", Assert.Single(_handler.Requests).Query);
+    }
 }

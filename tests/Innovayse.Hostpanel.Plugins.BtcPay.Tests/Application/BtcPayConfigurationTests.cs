@@ -49,17 +49,38 @@ public sealed class BtcPayConfigurationTests
     }
 
     /// <summary>
-    /// A currency the plugin does not price invoices in, a coin among them, is refused.
+    /// A currency the plugin does not price invoices in, a coin among them, never throws out of the property the host
+    /// reads while listing gateways: it answers no code and accepts no currency.
     /// </summary>
     /// <param name="alpha">The currency setting.</param>
     [Theory]
     [InlineData("BTC")]
     [InlineData("XYZ")]
-    public void CurrencyCode_UnknownCurrency_Throws(string alpha)
+    public void CurrencyCode_UnknownCurrency_AnswersNothingAndAcceptsNoCurrency(string alpha)
     {
         var harness = With(BtcPayConfigKeys.Currency, alpha);
 
-        Assert.Throws<InvalidOperationException>(() => harness.Gateway.CurrencyCode);
+        Assert.Equal(string.Empty, harness.Gateway.CurrencyCode);
+        Assert.False(harness.Gateway.AcceptsCurrency("840"));
+        Assert.False(harness.Gateway.AcceptsCurrency(string.Empty));
+    }
+
+    /// <summary>
+    /// A payment cannot be started while the currency setting names a currency the
+    /// plugin does not price invoices in, and the message names the currency.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_UnknownCurrency_Throws()
+    {
+        var harness = With(BtcPayConfigKeys.Currency, "BTC");
+        var instruction = new PaymentInstruction("ORD-1", 1050, "https://panel.example.com/return", null, null);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None));
+
+        Assert.Contains("BTC", error.Message, StringComparison.Ordinal);
+        Assert.Empty(harness.Handler.Requests);
     }
 
     /// <summary>

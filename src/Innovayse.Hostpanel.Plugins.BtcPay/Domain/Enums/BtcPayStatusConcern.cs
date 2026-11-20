@@ -28,4 +28,10 @@ internal enum BtcPayStatusConcern
     /// reported paid for the full invoice price.
     /// </summary>
     SettledByHand = 4,
+
+    /// <summary>
+    /// The invoice is settled and the payer sent more than the price. It is reported paid for the invoice price only, so
+    /// the surplus has to be refunded by hand in BTCPay.
+    /// </summary>
+    OverpaidSettlement = 5,
 }

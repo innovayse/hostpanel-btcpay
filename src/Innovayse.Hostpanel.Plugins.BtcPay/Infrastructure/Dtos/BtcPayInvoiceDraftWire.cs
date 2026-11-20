@@ -6,7 +6,7 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Dtos;
 
 /// <summary>
 /// The body of the create-invoice call: the fiat price as decimal text, the currency, the host's order number and
-/// description as metadata, and the address the payer returns to.
+/// description as metadata, and the checkout settings with the address the payer returns to.
 /// </summary>
 /// <param name="Amount">The fiat price as BTCPay's decimal text, for example <c>10.50</c>.</param>
 /// <param name="Currency">The alphabetic code of the currency the invoice is priced in.</param>
@@ -29,17 +29,29 @@ internal sealed record BtcPayInvoiceDraftWire(
     /// </summary>
     /// <param name="instruction">The host's payment instruction.</param>
     /// <param name="currency">The currency of the amount.</param>
+    /// <param name="options">The merchant's choices about how the invoice is paid.</param>
     /// <returns>The body to serialize.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
-    public static BtcPayInvoiceDraftWire From(PaymentInstruction instruction, BtcPayCurrency currency)
+    public static BtcPayInvoiceDraftWire From(
+        PaymentInstruction instruction, BtcPayCurrency currency, BtcPayCheckoutOptions options)
     {
         var description = string.IsNullOrWhiteSpace(instruction.Description)
             ? null
             : Truncate(instruction.Description, MaxDescriptionLength);
         return new BtcPayInvoiceDraftWire(
-            BtcPayAmounts.ToText(instruction.AmountMinor, currency.Exponent), currency.Alpha,
-            new BtcPayInvoiceDraftMetadataWire(instruction.OrderNumber, description),
-            new BtcPayInvoiceDraftCheckoutWire(instruction.ReturnUrl));
+            BtcPayAmounts.ToText(instruction.AmountMinor, currency.Exponent),
+            currency.Alpha,
+            new BtcPayInvoiceDraftMetadataWire(
+                instruction.OrderNumber, description, BtcPayPayerDetails.Email(instruction.PayerEmail)),
+            new BtcPayInvoiceDraftCheckoutWire(
+                instruction.ReturnUrl,
+                BtcPayPayerDetails.Language(instruction.Language),
+                options.PaymentTolerance,
+                options.ExpirationMinutes,
+                options.MonitoringMinutes,
+                options.SpeedPolicy?.ToString(),
+                options.DefaultPaymentMethod,
+                options.PaymentMethods.Count > 0 ? options.PaymentMethods : null));
     }
 
     /// <summary>

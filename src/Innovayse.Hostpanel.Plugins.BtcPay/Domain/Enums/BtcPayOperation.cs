@@ -15,4 +15,19 @@ internal enum BtcPayOperation
     /// Reading an invoice.
     /// </summary>
     GetInvoice = 2,
+
+    /// <summary>
+    /// Looking for the invoices the server already holds for an order number.
+    /// </summary>
+    FindInvoices = 3,
+
+    /// <summary>
+    /// Checking that the API key is accepted.
+    /// </summary>
+    CheckApiKey = 4,
+
+    /// <summary>
+    /// Listing the payment methods the store has enabled.
+    /// </summary>
+    GetPaymentMethods = 5,
 }
