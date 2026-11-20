@@ -50,12 +50,23 @@ public sealed class BtcPayPayerDetailsTests
     }
 
     /// <summary>
+    /// An address exactly as long as the limit of 254 characters is kept.
+    /// </summary>
+    [Fact]
+    public void Email_AtTheLimit_IsKept()
+    {
+        var email = new string('a', 250) + "@b.c";
+
+        Assert.Equal(email, BtcPayPayerDetails.Email(email));
+    }
+
+    /// <summary>
     /// An address longer than the limit is dropped.
     /// </summary>
     [Fact]
     public void Email_TooLong_IsDropped()
     {
-        var email = new string('a', 250) + "@b.c";
+        var email = new string('a', 251) + "@b.c";
 
         Assert.Null(BtcPayPayerDetails.Email(email));
     }
