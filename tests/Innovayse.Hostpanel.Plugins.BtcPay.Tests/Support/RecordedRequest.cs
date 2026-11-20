@@ -10,9 +10,11 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Support;
 /// Every request and content header, names compared without case, values joined with a comma.
 /// </param>
 /// <param name="Body">The request body text; empty when there was none.</param>
+/// <param name="Query">The query of the request with its leading question mark; empty when there was none.</param>
 internal sealed record RecordedRequest(
     HttpMethod Method,
     string Host,
     string Path,
     IReadOnlyDictionary<string, string> Headers,
-    string Body);
+    string Body,
+    string Query = "");

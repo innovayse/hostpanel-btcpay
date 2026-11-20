@@ -30,6 +30,11 @@ public sealed class BtcPayGetStatusTests
     private const string SettledByHandText = "marked it so";
 
     /// <summary>
+    /// A part of the warning for a settlement the payer overpaid, and of no other warning.
+    /// </summary>
+    private const string OverpaidText = "sent more than the price";
+
+    /// <summary>
     /// Sets up the harness so the server answers the read of the canned invoice, then reads it through the gateway.
     /// </summary>
     /// <param name="harness">The harness.</param>
@@ -43,7 +48,7 @@ public sealed class BtcPayGetStatusTests
 
     /// <summary>
     /// Asserts that exactly one warning was written, that it names the invoice and not the key, and that it is the
-    /// warning for the expected concern: its distinguishing text is in it and the text of the other two is not.
+    /// warning for the expected concern: its distinguishing text is in it and the text of the others is not.
     /// </summary>
     /// <param name="harness">The harness whose logger is read.</param>
     /// <param name="expectedText">The distinguishing text of the expected warning.</param>
@@ -54,7 +59,7 @@ public sealed class BtcPayGetStatusTests
         Assert.Contains(BtcPaySamples.InvoiceId, warning.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(GatewayHarness.ApiKey, warning.Message, StringComparison.Ordinal);
         Assert.Contains(expectedText, warning.Message, StringComparison.Ordinal);
-        foreach (var other in new[] { UnusableAnswerText, FundsOnDeclinedText, SettledByHandText })
+        foreach (var other in new[] { UnusableAnswerText, FundsOnDeclinedText, SettledByHandText, OverpaidText })
         {
             if (other != expectedText)
             {
@@ -65,7 +70,7 @@ public sealed class BtcPayGetStatusTests
 
     /// <summary>
     /// A settled invoice is paid with the invoice id, the fiat price to the minor unit and the numeric currency the
-    /// host compares with its invoice, whether it was paid in time, late or over, and nothing is logged.
+    /// host compares with its invoice, whether it was paid in time or late, and nothing is logged.
     /// </summary>
     /// <param name="additional">The additional status word.</param>
     /// <param name="expectedRaw">The raw status the host gets.</param>
@@ -73,7 +78,6 @@ public sealed class BtcPayGetStatusTests
     [Theory]
     [InlineData("None", "Settled")]
     [InlineData("PaidLate", "Settled/PaidLate")]
-    [InlineData("PaidOver", "Settled/PaidOver")]
     public async Task GetStatusAsync_SettledInvoice_ReportsPaidWithTheFiatPrice(string additional, string expectedRaw)
     {
         var harness = new GatewayHarness();
@@ -86,6 +90,24 @@ public sealed class BtcPayGetStatusTests
         Assert.Equal("840", result.Currency);
         Assert.Equal(expectedRaw, result.RawStatus);
         Assert.Empty(harness.Logger.Entries);
+    }
+
+    /// <summary>
+    /// A settled invoice the payer overpaid is paid for the invoice price only, and the warning says that the surplus
+    /// has to be refunded in BTCPay, so the merchant is told.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetStatusAsync_OverpaidSettledInvoice_ReportsPaidForThePriceAndWarns()
+    {
+        var harness = new GatewayHarness();
+
+        var result = await ReadAsync(harness, BtcPaySamples.Invoice(additionalStatus: "PaidOver"));
+
+        Assert.Equal(GatewayPaymentState.Paid, result.State);
+        Assert.Equal(1050, result.AmountMinor);
+        Assert.Equal("Settled/PaidOver", result.RawStatus);
+        AssertOneWarning(harness, OverpaidText);
     }
 
     /// <summary>

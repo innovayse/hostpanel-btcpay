@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "btcpay",
   "name": "BTCPay Server",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Innovayse",
   "description": "Bitcoin and other coin payments through your own self-hosted BTCPay Server, priced in your currency.",
   "type": "Payment",
@@ -76,6 +76,54 @@
         { "value": "USD", "label": "USD" },
         { "value": "ZAR", "label": "ZAR" }
       ]
+    },
+    {
+      "key": "payment_tolerance",
+      "label": "setting.paymentTolerance",
+      "type": "number",
+      "required": false,
+      "min": 0,
+      "max": 100,
+      "description": "setting.paymentTolerance.help"
+    },
+    {
+      "key": "expiration_minutes",
+      "label": "setting.expirationMinutes",
+      "type": "number",
+      "required": false,
+      "min": 1,
+      "max": 525600,
+      "description": "setting.expirationMinutes.help"
+    },
+    {
+      "key": "monitoring_minutes",
+      "label": "setting.monitoringMinutes",
+      "type": "number",
+      "required": false,
+      "min": 1,
+      "max": 525600,
+      "description": "setting.monitoringMinutes.help"
+    },
+    {
+      "key": "speed_policy",
+      "label": "setting.speedPolicy",
+      "type": "text",
+      "required": false,
+      "description": "setting.speedPolicy.help"
+    },
+    {
+      "key": "default_payment_method",
+      "label": "setting.defaultPaymentMethod",
+      "type": "text",
+      "required": false,
+      "description": "setting.defaultPaymentMethod.help"
+    },
+    {
+      "key": "payment_methods",
+      "label": "setting.paymentMethods",
+      "type": "text",
+      "required": false,
+      "description": "setting.paymentMethods.help"
     }
   ],
   "locales": {
@@ -87,7 +135,19 @@
       "setting.apiKey": "API key",
       "setting.apiKey.help": "A Greenfield API key created in BTCPay Server under Account, Manage Account, API Keys. It needs the permissions to create invoices and to view invoices of that store.",
       "setting.currency": "Currency",
-      "setting.currency.help": "The one currency invoices are priced in. Invoices in any other currency are not offered BTCPay Server. The payer pays in the coin of their choice at the rate of your server."
+      "setting.currency.help": "The one currency invoices are priced in. Invoices in any other currency are not offered BTCPay Server. The payer pays in the coin of their choice at the rate of your server.",
+      "setting.paymentTolerance": "Payment tolerance (%)",
+      "setting.paymentTolerance.help": "Optional. The percentage of the price that may be missing for an invoice to still count as paid, from 0 to 100. A small tolerance keeps a payer who lost a little to network fees from ending with an underpaid invoice. Empty uses the store setting.",
+      "setting.expirationMinutes": "Invoice lifetime (minutes)",
+      "setting.expirationMinutes.help": "Optional. How many minutes an unpaid invoice stays open before it expires. Empty uses the store setting.",
+      "setting.monitoringMinutes": "Late payment watch (minutes)",
+      "setting.monitoringMinutes.help": "Optional. How many minutes BTCPay Server keeps watching an expired invoice for a late payment. Empty uses the store setting.",
+      "setting.speedPolicy": "Confirmations",
+      "setting.speedPolicy.help": "Optional. How many confirmations to wait for before an invoice is settled: MediumSpeed (1), LowMediumSpeed (2) or LowSpeed (6). Empty uses the store setting.",
+      "setting.defaultPaymentMethod": "Default payment method",
+      "setting.defaultPaymentMethod.help": "Optional. The payment method the checkout page opens with, written as BTCPay Server writes it, for example BTC-CHAIN. Empty uses the store setting.",
+      "setting.paymentMethods": "Payment methods",
+      "setting.paymentMethods.help": "Optional. The payment methods the payer may choose from, separated by commas, for example BTC-CHAIN,BTC-LN. Empty offers every method the store has enabled."
     },
     "ru": {
       "setting.serverUrl": "Адрес BTCPay Server",
@@ -97,7 +157,19 @@
       "setting.apiKey": "API-ключ",
       "setting.apiKey.help": "Ключ Greenfield API, созданный в BTCPay Server в разделе Account, Manage Account, API Keys. Ему нужны права на создание счетов и на просмотр счетов этого магазина.",
       "setting.currency": "Валюта",
-      "setting.currency.help": "Единственная валюта, в которой выставляются счета. Счета в другой валюте не получают BTCPay Server. Плательщик платит выбранной монетой по курсу вашего сервера."
+      "setting.currency.help": "Единственная валюта, в которой выставляются счета. Счета в другой валюте не получают BTCPay Server. Плательщик платит выбранной монетой по курсу вашего сервера.",
+      "setting.paymentTolerance": "Допуск платежа (%)",
+      "setting.paymentTolerance.help": "Необязательно. Какая доля цены (от 0 до 100) может не хватать, чтобы счёт всё равно считался оплаченным. Небольшой допуск спасает плательщика, потерявшего немного на комиссии сети, от недоплаченного счёта. Пусто: настройка магазина.",
+      "setting.expirationMinutes": "Срок жизни счёта (минуты)",
+      "setting.expirationMinutes.help": "Необязательно. Сколько минут неоплаченный счёт остаётся открытым до истечения. Пусто: настройка магазина.",
+      "setting.monitoringMinutes": "Ожидание поздней оплаты (минуты)",
+      "setting.monitoringMinutes.help": "Необязательно. Сколько минут BTCPay Server следит за истёкшим счётом на случай поздней оплаты. Пусто: настройка магазина.",
+      "setting.speedPolicy": "Подтверждения",
+      "setting.speedPolicy.help": "Необязательно. Сколько подтверждений ждать до закрытия счёта: MediumSpeed (1), LowMediumSpeed (2) или LowSpeed (6). Пусто: настройка магазина.",
+      "setting.defaultPaymentMethod": "Способ оплаты по умолчанию",
+      "setting.defaultPaymentMethod.help": "Необязательно. Способ оплаты, с которого открывается страница оплаты, в написании BTCPay Server, например BTC-CHAIN. Пусто: настройка магазина.",
+      "setting.paymentMethods": "Способы оплаты",
+      "setting.paymentMethods.help": "Необязательно. Способы оплаты на выбор плательщику через запятую, например BTC-CHAIN,BTC-LN. Пусто: все способы, включённые в магазине."
     },
     "hy": {
       "setting.serverUrl": "BTCPay Server-ի հասցե",
@@ -107,7 +179,19 @@
       "setting.apiKey": "API բանալի",
       "setting.apiKey.help": "BTCPay Server-ում Account, Manage Account, API Keys բաժնում ստեղծված Greenfield API բանալի։ Նրան պետք են հաշիվներ ստեղծելու և այդ խանութի հաշիվները դիտելու իրավունքներ։",
       "setting.currency": "Արժույթ",
-      "setting.currency.help": "Միակ արժույթը, որով հաշիվներ են դուրս գրվում։ Այլ արժույթով հաշիվներին BTCPay Server չի առաջարկվում։ Վճարողը վճարում է իր ընտրած մետաղադրամով՝ ձեր սերվերի փոխարժեքով։"
+      "setting.currency.help": "Միակ արժույթը, որով հաշիվներ են դուրս գրվում։ Այլ արժույթով հաշիվներին BTCPay Server չի առաջարկվում։ Վճարողը վճարում է իր ընտրած մետաղադրամով՝ ձեր սերվերի փոխարժեքով։",
+      "setting.paymentTolerance": "Վճարման թույլատրելի պակասորդ (%)",
+      "setting.paymentTolerance.help": "Ըստ ցանկության։ Գնի ինչ տոկոս (0-ից 100) կարող է պակաս լինել, որ հաշիվը դարձյալ համարվի վճարված։ Փոքր շեմը թույլ չի տալիս, որ ցանցի միջնորդավճարի պատճառով փոքր պակասորդ ունեցող վճարողի հաշիվը մնա թերի վճարված։ Դատարկ լինելու դեպքում գործում է խանութի կարգավորումը։",
+      "setting.expirationMinutes": "Հաշվի կյանքի տևողությունը (րոպե)",
+      "setting.expirationMinutes.help": "Ըստ ցանկության։ Քանի րոպե է չվճարված հաշիվը մնում բաց մինչև ժամկետի ավարտը։ Դատարկ լինելու դեպքում գործում է խանութի կարգավորումը։",
+      "setting.monitoringMinutes": "Ուշացած վճարման հսկում (րոպե)",
+      "setting.monitoringMinutes.help": "Ըստ ցանկության։ Քանի րոպե BTCPay Server-ը հետևում է ժամկետն անցած հաշվին՝ ուշացած վճարման դեպքի համար։ Դատարկ լինելու դեպքում գործում է խանութի կարգավորումը։",
+      "setting.speedPolicy": "Հաստատումներ",
+      "setting.speedPolicy.help": "Ըստ ցանկության։ Քանի հաստատում սպասել հաշիվը փակելուց առաջ՝ MediumSpeed (1), LowMediumSpeed (2) կամ LowSpeed (6)։ Դատարկ լինելու դեպքում գործում է խանութի կարգավորումը։",
+      "setting.defaultPaymentMethod": "Վճարման նախնական եղանակ",
+      "setting.defaultPaymentMethod.help": "Ըստ ցանկության։ Վճարման եղանակը, որով բացվում է վճարման էջը, գրված այնպես, ինչպես գրում է BTCPay Server-ը, օրինակ BTC-CHAIN։ Դատարկ լինելու դեպքում գործում է խանութի կարգավորումը։",
+      "setting.paymentMethods": "Վճարման եղանակներ",
+      "setting.paymentMethods.help": "Ըստ ցանկության։ Վճարողի ընտրության եղանակները ստորակետով, օրինակ BTC-CHAIN,BTC-LN։ Դատարկ լինելու դեպքում առաջարկվում են խանութում միացված բոլոր եղանակները։"
     }
   }
 }

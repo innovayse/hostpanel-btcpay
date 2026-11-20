@@ -111,13 +111,15 @@ internal static class BtcPayInvoiceStatusMapper
     }
 
     /// <summary>
-    /// Tells what a settlement shows beyond being paid, from its additional status: a settlement on time, late or over
-    /// is plain, one the merchant marked by hand is reported so the operator knows no coins need have arrived, and one
+    /// Tells what a settlement shows beyond being paid, from its additional status: a settlement on time or late
+    /// is plain, one the payer overpaid is reported so the surplus is refunded, one the merchant marked by hand is
+    /// reported so the operator knows no coins need have arrived, and one
     /// BTCPay marks as partial or invalid, or words in a way nobody knows, contradicts itself.
     /// </summary>
     /// <param name="additional">The additional status of the settled invoice.</param>
     /// <returns>
-    /// <see cref="BtcPayStatusConcern.None"/> for a plain settlement, <see cref="BtcPayStatusConcern.SettledByHand"/>
+    /// <see cref="BtcPayStatusConcern.None"/> for a plain settlement, <see cref="BtcPayStatusConcern.OverpaidSettlement"/>
+    /// for an overpaid one, <see cref="BtcPayStatusConcern.SettledByHand"/>
     /// for a marked one and <see cref="BtcPayStatusConcern.UnusableSettledAnswer"/> for a contradicting one.
     /// </returns>
     /// <exception cref="InvalidOperationException">The additional status is not a defined member.</exception>
@@ -127,8 +129,9 @@ internal static class BtcPayInvoiceStatusMapper
         {
             case BtcPayAdditionalStatus.None:
             case BtcPayAdditionalStatus.PaidLate:
-            case BtcPayAdditionalStatus.PaidOver:
                 return BtcPayStatusConcern.None;
+            case BtcPayAdditionalStatus.PaidOver:
+                return BtcPayStatusConcern.OverpaidSettlement;
             case BtcPayAdditionalStatus.Marked:
                 return BtcPayStatusConcern.SettledByHand;
             case BtcPayAdditionalStatus.PaidPartial:

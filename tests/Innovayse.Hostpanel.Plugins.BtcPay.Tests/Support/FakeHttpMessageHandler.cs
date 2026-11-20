@@ -105,7 +105,7 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         var headers = request.Headers.Concat(contentHeaders)
             .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
-        Requests.Add(new RecordedRequest(request.Method, uri.Host, uri.AbsolutePath, headers, body));
+        Requests.Add(new RecordedRequest(request.Method, uri.Host, uri.AbsolutePath, headers, body, uri.Query));
 
         var key = RouteKey(request.Method, uri.AbsolutePath);
         if (!_routes.TryGetValue(key, out var queue))

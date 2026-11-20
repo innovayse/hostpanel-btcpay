@@ -24,9 +24,10 @@ calls only that address. See "The server address" below for what it accepts and 
 
 | Host operation | BTCPay Greenfield API | Notes |
 |---|---|---|
-| Start a payment | `POST /api/v1/stores/{storeId}/invoices` | One invoice for the exact fiat amount of the host invoice, in the configured currency, with the order number and description as metadata and the host's return address as the redirect. The payer is sent to `checkoutLink`, which must be `https`, carry no credentials, be on the configured server and name the invoice just created, or the payment is refused with an error saying the checkout link does not open the invoice. |
+| Start a payment | `GET /api/v1/stores/{storeId}/invoices?orderId=` then `POST /api/v1/stores/{storeId}/invoices` | The store is asked first for the invoices of the order number. An invoice that is still `New` with no additional status, in the configured currency and priced exactly as the payment, is handed to the payer again, so a retry after a timeout leaves no orphan invoice; anything else creates a new one. One invoice for the exact fiat amount of the host invoice, in the configured currency, with the order number, the description and the payer's e-mail address (when the host knows one) as metadata, the host's return address as the redirect, the payer's language (two letters) as the checkout language and the optional checkout settings below. The payer is sent to `checkoutLink`, which must be `https`, carry no credentials, be on the configured server and name the invoice just created, or the payment is refused with an error saying the checkout link does not open the invoice. |
 | Read the status | `GET /api/v1/stores/{storeId}/invoices/{invoiceId}` | See "Settlement". A truly unknown invoice (404 with the `invoice-not-found` code) is declined; every other failure is raised so the host asks again. |
 | Refund | none | Not supported, see "Refunds". |
+| Test Connection | `GET /api/v1/api-keys/current`, `GET /api/v1/stores/{storeId}/payment-methods?onlyEnabled=true` | See "Test Connection". |
 
 Amounts: the invoice carries the fiat price as BTCPay's decimal text (`10.50` for 10.50 US dollars, `1500` for 1500 yen). The
 conversion between the host's integer minor units and that text is exact in both directions: no rounding, no floating point and no
@@ -42,6 +43,14 @@ Configured on the Integrations page after installing the plugin.
 | `store_id` | text | yes | The id of the BTCPay store that receives the payments. Letters, digits, hyphens and underscores only. |
 | `api_key` | secret | yes | A Greenfield API key. Stored encrypted by the host and never logged. It needs the permissions to create invoices and to view invoices of that store. Only visible ASCII characters are accepted, so a pasted space or line break never reaches a header. |
 | `currency` | select (26 currencies) | yes | The one fiat currency invoices are priced in. The host offers BTCPay Server only for invoices in this currency. Defaults to `USD`. |
+| `payment_tolerance` | number 0 to 100 | no | The percentage of the price that may be missing for an invoice to still count as paid (`checkout.paymentTolerance`), so a small shortfall caused by network fees does not end as a partial payment that is declined. Empty uses the store setting. |
+| `expiration_minutes` | number | no | Minutes an unpaid invoice stays open (`checkout.expirationMinutes`). Whole number from 1 to 525600. Empty uses the store setting. |
+| `monitoring_minutes` | number | no | Minutes an expired invoice is watched for a late payment (`checkout.monitoringMinutes`). Whole number from 1 to 525600. Empty uses the store setting. |
+| `speed_policy` | text | no | Confirmations to wait for (`checkout.speedPolicy`): `MediumSpeed` (1), `LowMediumSpeed` (2) or `LowSpeed` (6), in any case. Anything else is refused. Empty uses the store setting. |
+| `default_payment_method` | text | no | The payment method the checkout page opens with (`checkout.defaultPaymentMethod`), for example `BTC-CHAIN`. Empty uses the store setting. |
+| `payment_methods` | text | no | The payment methods the payer may choose from (`checkout.paymentMethods`), separated by commas, at most 20, for example `BTC-CHAIN,BTC-LN`. Empty offers every method the store enabled. |
+
+A checkout setting that cannot be read (a number outside its range, an unknown speed policy, an id with a space) is refused before any call, and the error names the setting. BTCPay Server itself refuses a payment method the store has not enabled when the invoice is created.
 
 ## The server address
 
@@ -78,7 +87,8 @@ plugin would act on nothing in it, so the manifest declares no route, no capabil
 
 | BTCPay `status` | `additionalStatus` | Host status |
 |---|---|---|
-| `Settled` | `None` (or missing), `PaidLate`, `PaidOver` | **Paid**, if the answer passes the checks below |
+| `Settled` | `None` (or missing), `PaidLate` | **Paid**, if the answer passes the checks below |
+| `Settled` | `PaidOver` | **Paid** for the invoice price only, if the answer passes the checks below, and a warning is logged: the payer sent more than the price, and the surplus has to be refunded in BTCPay |
 | `Settled` | `Marked` | **Paid** for the full invoice price, if the answer passes the checks below, and a warning is logged: the merchant set it by hand, so no coins need have arrived |
 | `Settled` | `PaidPartial`, `Invalid` or a word nobody knows | Pending, and a warning is logged: a settlement that contradicts itself is never trusted |
 | `Processing`, `New`, any other word | any | Pending |
@@ -112,6 +122,8 @@ that did not happen. Create the refund in BTCPay Server, then record it in the p
 
 The plugin does not implement `IPaymentCancelPlugin`: an unpaid invoice needs no call and expires on the server.
 
+
+
 ## Install
 
 1. Download the signed ZIP from the plugin page on the plugin marketplace and check it against the `.sha256` file.
@@ -125,7 +137,8 @@ The plugin does not implement `IPaymentCancelPlugin`: an unpaid invoice needs no
 
 1. Create or pick the store that receives the payments, and note its id.
 2. Under Account, Manage Account, API Keys, create a key with the permissions to create invoices and to view invoices of that
-   store, and paste it into `api_key`.
+   store, and paste it into `api_key`. Add the permission to view the store settings if Test Connection should check that the store
+   has a payment method enabled.
 3. Make sure the store has a wallet and a rate source that knows the configured currency, or BTCPay cannot price the invoice and
    the plugin raises its refusal.
 
@@ -155,7 +168,7 @@ Layout:
 
 ```
 src/Innovayse.Hostpanel.Plugins.BtcPay/
-  Domain/            currencies, amounts, server address and checkout link checks, status words, invoice value type, enums
+  Domain/            currencies, amounts, server address and checkout link checks, status words, checkout options, payer details, invoice reuse, invoice value type, enums
   Application/       BtcPayPaymentGateway (the entry point), status mapping, Interfaces/IBtcPayApi (the port)
   Infrastructure/    BtcPayApiClient, request bodies, endpoints, Dtos/ (BTCPay JSON), Configuration/, Exceptions/
   plugin.json        the manifest shipped in the package
@@ -231,3 +244,8 @@ to the icon. This plugin is made and published by Innovayse.
 - An answer from another address than the configured server is dropped unread, and so is an answer that announces more than
   256 KiB; an answer of unknown length is dropped as soon as it passes that size.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.
+- `GET /api/v1/stores/{storeId}/invoices` takes `orderId` and `take` and lists the invoices of the order number, with the same
+  members as one invoice. `GET /api/v1/api-keys/current` answers `200` for any valid key and `401` for a bad one, and
+  `GET /api/v1/stores/{storeId}/payment-methods` takes `onlyEnabled` and answers `403` to a key that may not read the store
+  settings. The checkout members `paymentTolerance`, `expirationMinutes`, `monitoringMinutes`, `speedPolicy`,
+  `defaultPaymentMethod`, `paymentMethods` and `defaultLanguage`, and the metadata member `buyerEmail`, are accepted on create.

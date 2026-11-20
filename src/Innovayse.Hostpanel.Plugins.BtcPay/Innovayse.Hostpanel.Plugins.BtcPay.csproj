@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.BtcPay</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.BtcPay</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Description>BTCPay Server payment gateway plugin for Hostpanel: invoices on the merchant's own BTCPay Server, read back through the Greenfield API.</Description>
   </PropertyGroup>
 

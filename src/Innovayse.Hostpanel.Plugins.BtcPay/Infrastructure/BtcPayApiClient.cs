@@ -83,9 +83,9 @@ internal sealed class BtcPayApiClient : IBtcPayApi
     /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
     /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
     public async Task<BtcPayInvoice> CreateInvoiceAsync(
-        PaymentInstruction instruction, BtcPayCurrency currency, CancellationToken ct)
+        PaymentInstruction instruction, BtcPayCurrency currency, BtcPayCheckoutOptions options, CancellationToken ct)
     {
-        var body = JsonSerializer.Serialize(BtcPayInvoiceDraftWire.From(instruction, currency));
+        var body = JsonSerializer.Serialize(BtcPayInvoiceDraftWire.From(instruction, currency, options));
         var path = BtcPayEndpoints.Invoices(_options.StoreId);
         var text = await SendAsync(HttpMethod.Post, path, BtcPayOperation.CreateInvoice, body, ct);
         return ReadInvoice(text, BtcPayOperation.CreateInvoice);
@@ -100,6 +100,34 @@ internal sealed class BtcPayApiClient : IBtcPayApi
         var path = BtcPayEndpoints.Invoice(_options.StoreId, invoiceId);
         var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.GetInvoice, null, ct);
         return ReadInvoice(text, BtcPayOperation.GetInvoice);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    public async Task<IReadOnlyList<BtcPayInvoice>> FindInvoicesAsync(string orderId, CancellationToken ct)
+    {
+        var path = BtcPayEndpoints.InvoicesOfOrder(_options.StoreId, orderId);
+        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.FindInvoices, null, ct);
+        return ReadList<BtcPayInvoiceWire>(text, BtcPayOperation.FindInvoices).Select(wire => wire.ToDomain()).ToList();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="BtcPayApiException">BTCPay refused the key or could not be reached.</exception>
+    public async Task CheckApiKeyAsync(CancellationToken ct)
+    {
+        await SendAsync(HttpMethod.Get, BtcPayEndpoints.CurrentApiKey, BtcPayOperation.CheckApiKey, null, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="BtcPayApiException">
+    /// BTCPay refused the call, answered with something unreadable or could not be reached.
+    /// </exception>
+    public async Task<int> CountEnabledPaymentMethodsAsync(CancellationToken ct)
+    {
+        var path = BtcPayEndpoints.EnabledPaymentMethods(_options.StoreId);
+        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.GetPaymentMethods, null, ct);
+        return ReadList<BtcPayPaymentMethodWire>(text, BtcPayOperation.GetPaymentMethods)
+            .Count(method => method.Enabled != false);
     }
 
     /// <summary>
@@ -161,6 +189,30 @@ internal sealed class BtcPayApiClient : IBtcPayApi
             var wire = JsonSerializer.Deserialize<BtcPayInvoiceWire>(text)
                 ?? throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
             return wire.ToDomain();
+        }
+        catch (JsonException)
+        {
+            // The fault is dropped, not chained: its text can quote the body.
+            throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
+        }
+    }
+
+    /// <summary>
+    /// Reads a success body that is a JSON array into the wire records it holds.
+    /// </summary>
+    /// <typeparam name="T">The wire record of one element.</typeparam>
+    /// <param name="text">The response body text.</param>
+    /// <param name="operation">What was being done, for the error message.</param>
+    /// <returns>The elements; a JSON null element is dropped.</returns>
+    /// <exception cref="BtcPayApiException">The body is not a JSON array of the records the call promises.</exception>
+    private static IReadOnlyList<T> ReadList<T>(string text, BtcPayOperation operation)
+        where T : class
+    {
+        try
+        {
+            var list = JsonSerializer.Deserialize<List<T?>>(text)
+                ?? throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
+            return list.OfType<T>().ToList();
         }
         catch (JsonException)
         {

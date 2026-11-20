@@ -17,12 +17,13 @@ internal interface IBtcPayApi
     /// </summary>
     /// <param name="instruction">The payment to start.</param>
     /// <param name="currency">The fiat currency to price the invoice in.</param>
+    /// <param name="options">The merchant's choices about how the invoice is paid.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The created invoice.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
     /// <remarks>Fails with the typed exception above when BTCPay refuses the call or cannot be reached.</remarks>
     Task<BtcPayInvoice> CreateInvoiceAsync(
-        PaymentInstruction instruction, BtcPayCurrency currency, CancellationToken ct);
+        PaymentInstruction instruction, BtcPayCurrency currency, BtcPayCheckoutOptions options, CancellationToken ct);
 
     /// <summary>
     /// Reads an invoice.
@@ -35,4 +36,32 @@ internal interface IBtcPayApi
     /// reached; the unknown invoice is the one failure a caller tells apart by its kind.
     /// </remarks>
     Task<BtcPayInvoice> GetInvoiceAsync(string invoiceId, CancellationToken ct);
+
+    /// <summary>
+    /// Finds the invoices the store already holds for an order number, at most a handful.
+    /// </summary>
+    /// <param name="orderId">The order number the invoices were created with.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The invoices; empty when there are none.</returns>
+    /// <remarks>Fails with the typed exception above when BTCPay refuses the call or cannot be reached.</remarks>
+    Task<IReadOnlyList<BtcPayInvoice>> FindInvoicesAsync(string orderId, CancellationToken ct);
+
+    /// <summary>
+    /// Makes one authenticated call that changes nothing, so a rejected API key shows up as a failure.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when BTCPay accepted the key.</returns>
+    /// <remarks>Fails with the typed exception above when BTCPay refuses the key or cannot be reached.</remarks>
+    Task CheckApiKeyAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Counts the payment methods the store has enabled, which is zero while no wallet is connected.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The number of enabled payment methods.</returns>
+    /// <remarks>
+    /// Fails with the typed exception above when BTCPay refuses the call (a key that may not read the store settings
+    /// is a refusal with status 403) or cannot be reached.
+    /// </remarks>
+    Task<int> CountEnabledPaymentMethodsAsync(CancellationToken ct);
 }

@@ -4,6 +4,37 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-11-20
+
+A minor release; `minHostVersion` is unchanged and the SDK stays at 3.7.0.
+
+### Added
+
+- Optional checkout settings, sent in the `checkout` object of every invoice: `payment_tolerance`, `expiration_minutes`,
+  `monitoring_minutes`, `speed_policy`, `default_payment_method` and `payment_methods`. A small payment tolerance keeps a
+  shortfall caused by network fees from ending as a partial payment that is declined. An empty setting sends nothing, so
+  existing installs behave as before, and a value that cannot be read is refused before any call.
+- The language of the payer is sent as `checkout.defaultLanguage` and the e-mail address of the payer as
+  `metadata.buyerEmail`, when the host passes them and they have a usable shape. The address is never logged.
+- Test Connection (`IPluginStatus`): the API key is checked with `GET /api/v1/api-keys/current`, and the store with
+  `GET /api/v1/stores/{storeId}/payment-methods?onlyEnabled=true`, so a store without a connected wallet shows up there and
+  not at checkout. A key that may not read the store settings is degraded, not unavailable.
+- Before an invoice is created the store is asked for the invoices of the order number. An open invoice of the same price
+  and currency is handed to the payer again, so a retry after a timeout leaves no orphan invoice.
+- An overpaid settlement is logged as a warning that says the surplus has to be refunded in BTCPay. It is still reported
+  paid for the invoice price.
+
+### Fixed
+
+- `CurrencyCode` no longer throws for a currency setting the plugin cannot price in, which broke the host while it listed
+  gateways. It answers no code and `AcceptsCurrency` refuses every currency, as the Coinbase plugin does. Starting a
+  payment still refuses with a message that names the currency.
+
+### Tests
+
+- The new settings, the lookup and reuse of an invoice, the status report, the overpayment warning, the currency answers
+  and the new endpoints and wire members are covered, with a recorded query on the fake server.
+
 ## [1.0.1]
 
 ### Changed

@@ -166,7 +166,7 @@ public sealed class PluginManifestTests
 
     /// <summary>
     /// The settings are typed: the address is a URL, the store id is text, the key is a secret, the currency is a
-    /// select, and all four are required.
+    /// select, and those four are required; the checkout settings are optional numbers and texts.
     /// </summary>
     [Fact]
     public void Manifest_Settings_AreTypedAndRequired()
@@ -177,7 +177,19 @@ public sealed class PluginManifestTests
         Assert.Equal(PluginSettingType.Text, settings[BtcPayConfigKeys.StoreId].Type);
         Assert.Equal(PluginSettingType.Secret, settings[BtcPayConfigKeys.ApiKey].Type);
         Assert.Equal(PluginSettingType.Select, settings[BtcPayConfigKeys.Currency].Type);
-        Assert.All(settings.Values, setting => Assert.True(setting.Required));
+        var required = new[]
+        {
+            BtcPayConfigKeys.ServerUrl, BtcPayConfigKeys.StoreId, BtcPayConfigKeys.ApiKey, BtcPayConfigKeys.Currency,
+        };
+        Assert.All(settings.Values, setting => Assert.Equal(required.Contains(setting.Key), setting.Required));
+        Assert.Equal(PluginSettingType.Number, settings[BtcPayConfigKeys.PaymentTolerance].Type);
+        Assert.Equal(0m, settings[BtcPayConfigKeys.PaymentTolerance].Min);
+        Assert.Equal(100m, settings[BtcPayConfigKeys.PaymentTolerance].Max);
+        Assert.Equal(PluginSettingType.Number, settings[BtcPayConfigKeys.ExpirationMinutes].Type);
+        Assert.Equal(PluginSettingType.Number, settings[BtcPayConfigKeys.MonitoringMinutes].Type);
+        Assert.Equal(PluginSettingType.Text, settings[BtcPayConfigKeys.SpeedPolicy].Type);
+        Assert.Equal(PluginSettingType.Text, settings[BtcPayConfigKeys.DefaultPaymentMethod].Type);
+        Assert.Equal(PluginSettingType.Text, settings[BtcPayConfigKeys.PaymentMethods].Type);
     }
 
     /// <summary>
@@ -193,6 +205,12 @@ public sealed class PluginManifestTests
             BtcPayConfigKeys.StoreId,
             BtcPayConfigKeys.ApiKey,
             BtcPayConfigKeys.Currency,
+            BtcPayConfigKeys.PaymentTolerance,
+            BtcPayConfigKeys.ExpirationMinutes,
+            BtcPayConfigKeys.MonitoringMinutes,
+            BtcPayConfigKeys.SpeedPolicy,
+            BtcPayConfigKeys.DefaultPaymentMethod,
+            BtcPayConfigKeys.PaymentMethods,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
         Assert.Equal(read, declared);

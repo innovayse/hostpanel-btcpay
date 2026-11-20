@@ -1,4 +1,7 @@
+using System.Globalization;
 using Hostpanel.Sdk.Base;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.BtcPay.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.BtcPay.Domain;
@@ -19,9 +22,12 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application;
 /// Payments settle only through that status call, which the host polls and which always reads the server's own state;
 /// the plugin takes no webhook. It does not implement <see cref="IPaymentCancelPlugin"/>: an unpaid invoice needs no
 /// call and expires on the server. It does not refund: see <see cref="RefundAsync(string, long, CancellationToken)"/>.
+/// It implements <see cref="IPluginStatus"/>, so the admin's Test Connection checks the API key and that the store has a
+/// payment method enabled. Before it creates an invoice it looks for an open one of the same order number and price, so
+/// a retry after a timeout does not leave an orphan.
 /// Configured from the admin Integrations page through the <c>integration:btcpay:*</c> settings.
 /// </summary>
-public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
+public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus
 {
     /// <summary>
     /// The plugin id as declared in plugin.json.
@@ -32,6 +38,38 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// The currency used until an administrator picks another, so a fresh install charges nothing unexpected.
     /// </summary>
     private const string DefaultCurrency = "USD";
+
+    /// <summary>
+    /// What <see cref="CurrencyCode"/> answers while the currency setting names a currency the plugin does not price
+    /// invoices in. The property cannot answer nothing, so this is a placeholder only: <see cref="AcceptsCurrency"/>
+    /// answers false for every currency in that state, whatever the placeholder is.
+    /// </summary>
+    private const string NoCurrency = "";
+
+    /// <summary>
+    /// The separator of the payment methods in the <c>payment_methods</c> setting.
+    /// </summary>
+    private const char ListSeparator = ',';
+
+    /// <summary>
+    /// The most payment methods the <c>payment_methods</c> setting may list.
+    /// </summary>
+    private const int MaxPaymentMethods = 20;
+
+    /// <summary>
+    /// The highest percentage the <c>payment_tolerance</c> setting may hold.
+    /// </summary>
+    private const decimal MaxPaymentTolerance = 100m;
+
+    /// <summary>
+    /// The highest number of minutes an expiration or monitoring setting may hold, one year.
+    /// </summary>
+    private const int MaxMinutes = 525_600;
+
+    /// <summary>
+    /// The HTTP status BTCPay answers when the API key is valid but lacks the permission for the call.
+    /// </summary>
+    private const int ForbiddenStatus = 403;
 
     /// <summary>
     /// The message of the refusal to refund.
@@ -87,10 +125,23 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     }
 
     /// <inheritdoc/>
-    /// <exception cref="InvalidOperationException">
-    /// The <c>currency</c> setting names a currency this plugin does not price invoices in.
-    /// </exception>
-    public string CurrencyCode => ConfiguredCurrency().Numeric;
+    /// <remarks>
+    /// Never throws, so the host can list gateways whatever is saved: a currency setting the plugin cannot price
+    /// invoices in answers a placeholder, <see cref="AcceptsCurrency"/> refuses every currency, and
+    /// <see cref="CreatePaymentAsync"/> refuses the payment with a message that names the setting.
+    /// </remarks>
+    public string CurrencyCode => ConfiguredCurrency()?.Numeric ?? NoCurrency;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Only the one currency the setting names is accepted. While the setting names a currency the plugin does not
+    /// price invoices in, no currency is accepted, so the host does not offer the gateway for any invoice. Never
+    /// throws.
+    /// </remarks>
+    public bool AcceptsCurrency(string currencyNumeric)
+    {
+        return ConfiguredCurrency() is { } currency && currency.Numeric == currencyNumeric;
+    }
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
@@ -100,12 +151,22 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// created on the configured server.
     /// </exception>
     /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    /// <remarks>
+    /// An invoice the server already holds for the order number, still open and priced exactly as this payment, is
+    /// handed to the payer again instead of creating another one, so a retry after a timeout leaves no orphan invoice.
+    /// </remarks>
     public async Task<PaymentSession> CreatePaymentAsync(PaymentInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instruction.AmountMinor);
+        ArgumentException.ThrowIfNullOrWhiteSpace(instruction.OrderNumber);
 
         var options = ConfiguredOptions();
-        var invoice = await CreateClient(options).CreateInvoiceAsync(instruction, ConfiguredCurrency(), ct);
+        var currency = RequireCurrency();
+        var checkout = ConfiguredCheckoutOptions();
+        var client = CreateClient(options);
+        var invoice = await FindReusableInvoiceAsync(client, instruction, currency, ct)
+            ?? await client.CreateInvoiceAsync(instruction, currency, checkout, ct);
 
         // The payer is sent to the link the server names, so the link must lead to the configured server and open the
         // invoice that was just created, or the payment is refused.
@@ -117,6 +178,24 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
         }
 
         return new PaymentSession(invoice.Id, invoice.CheckoutLink);
+    }
+
+    /// <summary>
+    /// Looks for an invoice the server already holds for the order number that is the same payment and still open.
+    /// The invoice is matched by the amount, the currency and the status, never trusted by the order number alone.
+    /// </summary>
+    /// <param name="client">The client to ask the server with.</param>
+    /// <param name="instruction">The payment being started.</param>
+    /// <param name="currency">The currency of the payment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The invoice to reuse, or <see langword="null"/> when a new one has to be created.</returns>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    private static async Task<BtcPayInvoice?> FindReusableInvoiceAsync(
+        IBtcPayApi client, PaymentInstruction instruction, BtcPayCurrency currency, CancellationToken ct)
+    {
+        var invoices = await client.FindInvoicesAsync(instruction.OrderNumber, ct);
+        return invoices.FirstOrDefault(
+            invoice => BtcPayInvoiceReuse.IsReusable(invoice, instruction.AmountMinor, currency));
     }
 
     /// <inheritdoc/>
@@ -133,7 +212,7 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
         }
 
         var options = ConfiguredOptions();
-        var currency = ConfiguredCurrency();
+        var currency = RequireCurrency();
 
         BtcPayInvoice invoice;
         try
@@ -170,6 +249,62 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
         return Task.FromException<string>(new NotSupportedException(RefundNotSupported));
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The check behind the admin's Test Connection button. It asks the server which API key is calling, so a wrong
+    /// key or an unreachable server is not healthy, and then which payment methods the store has enabled, so a store
+    /// without a connected wallet shows up here and not when a payer reaches the checkout. A key that may not read the
+    /// store settings still works for invoices, so it is degraded, not unavailable. A missing or malformed setting is
+    /// unavailable without a call. The detail never carries a key or a server answer.
+    /// </remarks>
+    public async Task<PluginStatusReport> GetStatusAsync(CancellationToken ct)
+    {
+        IBtcPayApi client;
+        try
+        {
+            client = CreateClient(ConfiguredOptions());
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, ex.Message);
+        }
+
+        try
+        {
+            await client.CheckApiKeyAsync(ct);
+        }
+        catch (BtcPayApiException ex) when (ex.Kind == BtcPayFailureKind.Refused)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, "BTCPay Server rejected the API key.");
+        }
+        catch (BtcPayApiException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, $"BTCPay Server could not be asked: {ex.Message}");
+        }
+
+        try
+        {
+            return await client.CountEnabledPaymentMethodsAsync(ct) > 0
+                ? new PluginStatusReport(
+                    PluginHealth.Healthy,
+                    "BTCPay Server accepted the API key and the store has a payment method enabled.")
+                : new PluginStatusReport(
+                    PluginHealth.Degraded,
+                    "The API key works, but the store has no payment method enabled, so no payer can pay. "
+                    + "Connect a wallet in BTCPay Server.");
+        }
+        catch (BtcPayApiException ex) when (ex.HttpStatus == ForbiddenStatus)
+        {
+            return new PluginStatusReport(
+                PluginHealth.Degraded,
+                "The API key works, but it may not read the store settings, so the wallet could not be checked.");
+        }
+        catch (BtcPayApiException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, $"BTCPay Server could not be asked: {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// Writes the warning an invoice read calls for, if any. The host polls the status, so the warning is written on
     /// every read of an affected invoice and stays visible for as long as the situation stands; the plugin keeps no
@@ -199,6 +334,11 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
                 _logger.LogWarning(
                     "BTCPay invoice {InvoiceId} is settled because the merchant marked it so, not because a payment "
                     + "was seen; it is reported paid for the full invoice price", invoiceId);
+                break;
+            case BtcPayStatusConcern.OverpaidSettlement:
+                _logger.LogWarning(
+                    "BTCPay invoice {InvoiceId} is settled, but the payer sent more than the price; it is reported "
+                    + "paid for the invoice price only, so the surplus has to be refunded in BTCPay", invoiceId);
                 break;
             default:
                 throw new InvalidOperationException($"BTCPay status concern {concern} has no log message.");
@@ -252,17 +392,142 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// <summary>
     /// Reads the <c>currency</c> setting, defaulting to US dollars.
     /// </summary>
+    /// <returns>The alphabetic currency code, as saved or the default.</returns>
+    private string ConfiguredCurrencyCode()
+    {
+        var raw = GetConfig(BtcPayConfigKeys.Currency);
+        return string.IsNullOrWhiteSpace(raw) ? DefaultCurrency : raw.Trim();
+    }
+
+    /// <summary>
+    /// Finds the currency the <c>currency</c> setting names.
+    /// </summary>
+    /// <returns>
+    /// The currency, or <see langword="null"/> when the setting names one the plugin does not price invoices in.
+    /// </returns>
+    private BtcPayCurrency? ConfiguredCurrency()
+    {
+        return BtcPayCurrencies.FromAlpha(ConfiguredCurrencyCode());
+    }
+
+    /// <summary>
+    /// Reads the <c>currency</c> setting for a call that cannot go on without a currency the plugin prices invoices in.
+    /// </summary>
     /// <returns>The currency.</returns>
     /// <exception cref="InvalidOperationException">
     /// The setting names a currency this plugin does not price invoices in.
     /// </exception>
-    private BtcPayCurrency ConfiguredCurrency()
+    private BtcPayCurrency RequireCurrency()
     {
-        var raw = GetConfig(BtcPayConfigKeys.Currency);
-        var alpha = string.IsNullOrWhiteSpace(raw) ? DefaultCurrency : raw.Trim();
-        return BtcPayCurrencies.FromAlpha(alpha)
+        return ConfiguredCurrency()
             ?? throw new InvalidOperationException(
-                $"BTCPay: '{alpha}' is not a currency this plugin prices invoices in.");
+                $"BTCPay: '{ConfiguredCurrencyCode()}' is not a currency this plugin prices invoices in.");
+    }
+
+    /// <summary>
+    /// Reads the optional settings that shape the checkout of every invoice. An empty setting sends nothing, so the
+    /// store setting applies; a value that cannot be read is refused before any call.
+    /// </summary>
+    /// <returns>The checkout options.</returns>
+    /// <exception cref="InvalidOperationException">A setting holds a value outside what BTCPay accepts.</exception>
+    private BtcPayCheckoutOptions ConfiguredCheckoutOptions()
+    {
+        var speed = GetConfig(BtcPayConfigKeys.SpeedPolicy)?.Trim();
+        BtcPaySpeedPolicy? policy = null;
+        if (!string.IsNullOrEmpty(speed))
+        {
+            policy = BtcPaySpeedPolicies.Read(speed)
+                ?? throw new InvalidOperationException(
+                    $"BTCPay: the '{BtcPayConfigKeys.SpeedPolicy}' setting must be MediumSpeed, LowMediumSpeed or "
+                    + "LowSpeed.");
+        }
+
+        var defaultMethod = GetConfig(BtcPayConfigKeys.DefaultPaymentMethod)?.Trim();
+        if (string.IsNullOrEmpty(defaultMethod))
+        {
+            defaultMethod = null;
+        }
+        else if (!BtcPayCheckoutOptions.IsPaymentMethodId(defaultMethod))
+        {
+            throw new InvalidOperationException(
+                $"BTCPay: the '{BtcPayConfigKeys.DefaultPaymentMethod}' setting must be a payment method id such as "
+                + "BTC-CHAIN.");
+        }
+
+        return new BtcPayCheckoutOptions(
+            ConfiguredNumber(BtcPayConfigKeys.PaymentTolerance, 0m, MaxPaymentTolerance),
+            ConfiguredWholeNumber(BtcPayConfigKeys.ExpirationMinutes),
+            ConfiguredWholeNumber(BtcPayConfigKeys.MonitoringMinutes),
+            policy,
+            defaultMethod,
+            ConfiguredPaymentMethods());
+    }
+
+    /// <summary>
+    /// Reads the <c>payment_methods</c> setting, a comma separated list.
+    /// </summary>
+    /// <returns>The payment method ids; empty when the setting is empty.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// An entry is not a payment method id, or the list is longer than BTCPay is asked for.
+    /// </exception>
+    private IReadOnlyList<string> ConfiguredPaymentMethods()
+    {
+        var raw = GetConfig(BtcPayConfigKeys.PaymentMethods);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        var methods = raw.Split(ListSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (methods.Length > MaxPaymentMethods || !methods.All(BtcPayCheckoutOptions.IsPaymentMethodId))
+        {
+            throw new InvalidOperationException(
+                $"BTCPay: the '{BtcPayConfigKeys.PaymentMethods}' setting must list at most {MaxPaymentMethods} "
+                + "payment method ids such as BTC-CHAIN, separated by commas.");
+        }
+
+        return methods.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// Reads an optional number setting.
+    /// </summary>
+    /// <param name="key">The setting key.</param>
+    /// <param name="min">The lowest value allowed.</param>
+    /// <param name="max">The highest value allowed.</param>
+    /// <returns>The number, or <see langword="null"/> when the setting is empty.</returns>
+    /// <exception cref="InvalidOperationException">The setting is not a number between the limits.</exception>
+    private decimal? ConfiguredNumber(string key, decimal min, decimal max)
+    {
+        var raw = GetConfig(key)?.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return null;
+        }
+
+        var parsed = decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var value);
+        return parsed && value >= min && value <= max
+            ? value
+            : throw new InvalidOperationException($"BTCPay: the '{key}' setting must be a number from {min} to {max}.");
+    }
+
+    /// <summary>
+    /// Reads an optional setting that is a whole number of minutes, from 1 to <see cref="MaxMinutes"/>.
+    /// </summary>
+    /// <param name="key">The setting key.</param>
+    /// <returns>The minutes, or <see langword="null"/> when the setting is empty.</returns>
+    /// <exception cref="InvalidOperationException">The setting is not a whole number in that range.</exception>
+    private int? ConfiguredWholeNumber(string key)
+    {
+        var value = ConfiguredNumber(key, 1m, MaxMinutes);
+        if (value is null)
+        {
+            return null;
+        }
+
+        return value == decimal.Truncate(value.Value)
+            ? (int)value.Value
+            : throw new InvalidOperationException($"BTCPay: the '{key}' setting must be a whole number of minutes.");
     }
 
     /// <summary>
