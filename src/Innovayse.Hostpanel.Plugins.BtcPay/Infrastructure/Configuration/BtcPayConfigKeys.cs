@@ -55,4 +55,10 @@ internal static class BtcPayConfigKeys
     /// The payment methods the payer may choose from, separated by commas; empty sends nothing.
     /// </summary>
     public const string PaymentMethods = "payment_methods";
+
+    /// <summary>
+    /// The secret of the store webhook that BTCPay signs its notifications with; stored encrypted by the host. Empty
+    /// means the webhook route refuses every call and invoices settle by polling only.
+    /// </summary>
+    public const string WebhookSecret = "webhook_secret";
 }

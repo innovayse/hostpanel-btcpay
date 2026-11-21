@@ -26,12 +26,20 @@ calls only that address. See "The server address" below for what it accepts and 
 |---|---|---|
 | Start a payment | `GET /api/v1/stores/{storeId}/invoices?orderId=` then `POST /api/v1/stores/{storeId}/invoices` | The store is asked first for the invoices of the order number. An invoice that is still `New` with no additional status, in the configured currency and priced exactly as the payment, is handed to the payer again, so a retry after a timeout leaves no orphan invoice; anything else creates a new one. One invoice for the exact fiat amount of the host invoice, in the configured currency, with the order number, the description and the payer's e-mail address (when the host knows one) as metadata, the host's return address as the redirect, the payer's language (two letters) as the checkout language and the optional checkout settings below. The payer is sent to `checkoutLink`, which must be `https`, carry no credentials, be on the configured server and name the invoice just created, or the payment is refused with an error saying the checkout link does not open the invoice. |
 | Read the status | `GET /api/v1/stores/{storeId}/invoices/{invoiceId}` | See "Settlement". A truly unknown invoice (404 with the `invoice-not-found` code) is declined; every other failure is raised so the host asks again. |
+| Webhook | `POST` to the callback route `/webhook` of the plugin, from your BTCPay Server | Optional, see "Webhook". It only asks the host to read the invoice sooner. Needs a host that offers `IPluginHostPaymentApi`. |
 | Refund | none | Not supported, see "Refunds". |
 | Test Connection | `GET /api/v1/api-keys/current`, `GET /api/v1/stores/{storeId}/payment-methods?onlyEnabled=true` | See "Test Connection". |
 
 Amounts: the invoice carries the fiat price as BTCPay's decimal text (`10.50` for 10.50 US dollars, `1500` for 1500 yen). The
 conversion between the host's integer minor units and that text is exact in both directions: no rounding, no floating point and no
 overflow. Text that would need rounding, carries a sign or an exponent, or does not fit a 64 bit integer is never read as an amount.
+
+Payer details: when the host passes them, the e-mail address, the name, the phone number and the country of the payer are sent in
+the invoice metadata (`buyerEmail`, `buyerName`, `buyerPhone`, `buyerCountry`), where BTCPay shows them in the invoice details. Each
+is cleaned first and left out when it cannot be used: a name has its control characters removed and is cut to 100 characters; a
+phone number is kept only as a plain number (an optional leading plus sign, digits, spaces and hyphens, at most 32 characters); a
+country is kept only as two ASCII letters and written in upper case. None of them is ever logged. The name, phone number and
+country need a host that fills the new `PaymentInstruction` members of SDK 3.11.0; an older host sends none of them.
 
 ## Settings
 
@@ -48,6 +56,7 @@ Configured on the Integrations page after installing the plugin.
 | `monitoring_minutes` | number | no | Minutes an expired invoice is watched for a late payment (`checkout.monitoringMinutes`). Whole number from 1 to 525600. Empty uses the store setting. |
 | `speed_policy` | text | no | Confirmations to wait for (`checkout.speedPolicy`): `MediumSpeed` (1), `LowMediumSpeed` (2) or `LowSpeed` (6), in any case. Anything else is refused. Empty uses the store setting. |
 | `default_payment_method` | text | no | The payment method the checkout page opens with (`checkout.defaultPaymentMethod`), for example `BTC-CHAIN`. Empty uses the store setting. |
+| `webhook_secret` | secret | no | The secret of the store webhook that BTCPay Server signs its notifications with. Stored encrypted by the host and never logged. Empty turns the webhook off: every call to the route is refused and payments are recorded by the host's regular check only. See "Webhook". |
 | `payment_methods` | text | no | The payment methods the payer may choose from (`checkout.paymentMethods`), separated by commas, at most 20, for example `BTC-CHAIN,BTC-LN`. Empty offers every method the store enabled. |
 
 A checkout setting that cannot be read (a number outside its range, an unknown speed policy, an id with a space) is refused before any call, and the error names the setting. BTCPay Server itself refuses a payment method the store has not enabled when the invoice is created.
@@ -81,9 +90,9 @@ A refused address stops the call before anything is sent, and the error names th
 
 ## Settlement
 
-Payments settle only through the host's status polling: the host calls `GetStatusAsync`, which reads the server's own state of the
-invoice every time. The plugin takes no webhook: a notification could only repeat what the status call already reads, and the
-plugin would act on nothing in it, so the manifest declares no route, no capability and no external origin.
+Payments settle only through the status call: the host calls `GetStatusAsync`, which reads the server's own state of the
+invoice every time. The optional webhook (see "Webhook") never settles anything: it only asks the host to call the status
+sooner. The manifest declares the `endpoints` capability and one callback route, and no external origin.
 
 | BTCPay `status` | `additionalStatus` | Host status |
 |---|---|---|
@@ -120,7 +129,41 @@ it is not a refund that is done when the API call returns, and the host would re
 returns a task that fails with `NotSupportedException` and calls nothing, so the host can never record a refund
 that did not happen. Create the refund in BTCPay Server, then record it in the panel.
 
-The plugin does not implement `IPaymentCancelPlugin`: an unpaid invoice needs no call and expires on the server.
+BTCPay Server can create the pull payment through `POST /api/v1/stores/{storeId}/invoices/{invoiceId}/refund`. The plugin does not call it
+because the SDK has no refund result that is pending until the payer has claimed the money, and no way for a plugin to declare
+that it makes no refunds. The route is the store scoped one of the Greenfield API and has not been verified against a real
+server. A refund can be built on that call once the SDK gives a pending refund result with a claim link.
+
+## Not implemented
+
+- **Cancelling a payment** (`IPaymentCancelPlugin`) is not offered. The only way to close an open invoice is to mark it invalid
+  through the status route of the invoice, and that needs the invoice to be read first to be sure no money arrived. Between the
+  read and the mark the payer can still pay, so the call could invalidate an invoice that is being paid. The status route is also
+  not verified against a real server. An unpaid invoice needs no call: it
+  expires on the server by itself, after `expiration_minutes` or the store's own setting.
+- **Refunds**: see "Refunds".
+
+## Webhook
+
+BTCPay Server can notify the panel when an invoice changes, so a payment is recorded without waiting for the next check. It is
+optional, and it only prompts a check: a verified webhook never marks anything paid and never carries a status. The plugin asks the
+host to read the invoice (`IPluginHostPaymentApi.RequestOrderReadAsync`), and the host then calls the plugin's status call, which
+reads the invoice from your server. A host that does not offer that capability gets a plain acknowledgement and the invoice
+settles by the host's own schedule.
+
+1. In your BTCPay store open Settings, Webhooks, and create a webhook.
+2. As the payload URL use the callback address the panel shows for this plugin, route `/webhook`.
+3. Choose the events about invoices: settled, processing, expired and invalid.
+4. Set a secret and paste the same secret into the `webhook_secret` setting.
+
+How a call is treated:
+
+- The signature header `BTCPay-Sig` (`sha256=` and the hex HMAC SHA-256 of the raw body, keyed with the secret) is checked first,
+  in constant time. A missing secret setting, a missing header or a wrong signature is answered with 400 and nothing is done.
+- Then the `storeId` of the body must be the configured store and the `invoiceId` must have the shape BTCPay writes. Anything
+  else that is verified is acknowledged with 200 and dropped, because a status other than 2xx only makes BTCPay send it again.
+- Any other route or area is answered with 404.
+- Neither the secret, the signature nor the body is ever logged.
 
 
 
@@ -139,7 +182,8 @@ The plugin does not implement `IPaymentCancelPlugin`: an unpaid invoice needs no
 2. Under Account, Manage Account, API Keys, create a key with the permissions to create invoices and to view invoices of that
    store, and paste it into `api_key`. Add the permission to view the store settings if Test Connection should check that the store
    has a payment method enabled.
-3. Make sure the store has a wallet and a rate source that knows the configured currency, or BTCPay cannot price the invoice and
+3. To be told about payments at once, create the webhook described in "Webhook".
+4. Make sure the store has a wallet and a rate source that knows the configured currency, or BTCPay cannot price the invoice and
    the plugin raises its refusal.
 
 ## Testing against a server
@@ -169,8 +213,8 @@ Layout:
 ```
 src/Innovayse.Hostpanel.Plugins.BtcPay/
   Domain/            currencies, amounts, server address and checkout link checks, status words, checkout options, payer details, invoice reuse, invoice value type, enums
-  Application/       BtcPayPaymentGateway (the entry point), status mapping, Interfaces/IBtcPayApi (the port)
-  Infrastructure/    BtcPayApiClient, request bodies, endpoints, Dtos/ (BTCPay JSON), Configuration/, Exceptions/
+  Application/       BtcPayPaymentGateway (the entry point), status mapping, Interfaces/ (the ports: the BTCPay API, the webhook verifier and parser)
+  Infrastructure/    BtcPayApiClient, request bodies, endpoints, Dtos/ (BTCPay JSON), Configuration/, Exceptions/, Webhooks/ (signature check and body reader)
   plugin.json        the manifest shipped in the package
   assets/icon.svg    the plugin icon named by "icon" in plugin.json (plain SVG, no script or external reference)
 screenshots/   the cover and three screenshots the marketplace shows (WebP, 1600 by 1000, at most 2 MiB each), shipped in the package
@@ -222,6 +266,8 @@ answers. Confirm it with a store of your own before going live:
   another code, which the plugin raises instead of declining the payment.
 - The store has a rate source that knows the configured currency, otherwise creating the invoice fails and the plugin raises it.
 - After paying, BTCPay brings the payer back to the redirect address the plugin sent.
+- A store webhook is signed in the `BTCPay-Sig` header as `sha256=` and the hex HMAC SHA-256 of the raw body, and its body holds
+  `type`, `storeId` and `invoiceId`.
 
 ## Brand assets
 

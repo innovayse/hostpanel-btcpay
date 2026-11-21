@@ -118,8 +118,9 @@ internal static class BtcPayInvoiceStatusMapper
     /// </summary>
     /// <param name="additional">The additional status of the settled invoice.</param>
     /// <returns>
-    /// <see cref="BtcPayStatusConcern.None"/> for a plain settlement, <see cref="BtcPayStatusConcern.OverpaidSettlement"/>
-    /// for an overpaid one, <see cref="BtcPayStatusConcern.SettledByHand"/>
+    /// <see cref="BtcPayStatusConcern.None"/> for a plain settlement,
+    /// <see cref="BtcPayStatusConcern.OverpaidSettlement"/> for an overpaid one,
+    /// <see cref="BtcPayStatusConcern.SettledByHand"/>
     /// for a marked one and <see cref="BtcPayStatusConcern.UnusableSettledAnswer"/> for a contradicting one.
     /// </returns>
     /// <exception cref="InvalidOperationException">The additional status is not a defined member.</exception>

@@ -23,8 +23,8 @@ internal sealed record BtcPayInvoice(
     string? CheckoutLink)
 {
     /// <summary>
-    /// Reads the invoice price into minor units of the given currency, exactly: text that is not a plain decimal amount,
-    /// that would need rounding or that does not fit a 64 bit integer is refused, never guessed.
+    /// Reads the invoice price into minor units of the given currency, exactly: text that is not a plain decimal
+    /// amount, that would need rounding or that does not fit a 64 bit integer is refused, never guessed.
     /// </summary>
     /// <param name="currency">The currency the price is read in.</param>
     /// <returns>The price in minor units, or <see langword="null"/> when BTCPay wrote no usable price.</returns>

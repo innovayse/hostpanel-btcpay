@@ -69,7 +69,8 @@ public sealed class BtcPayCurrenciesTests
     }
 
     /// <summary>
-    /// Every currency has a three digit numeric code that no other has, and a minor unit the SDK knows, the same for both codes.
+    /// Every currency has a three digit numeric code that no other has, and a minor unit the SDK knows, the same for
+    /// both codes.
     /// </summary>
     [Fact]
     public void All_Currencies_HaveDistinctNumericCodesAndKnownMinorUnits()
@@ -80,6 +81,8 @@ public sealed class BtcPayCurrenciesTests
         Assert.Equal(all.Count, all.Select(c => c.Numeric).Distinct().Count());
         Assert.All(all, c => Assert.Matches("^[0-9]{3}$", c.Numeric));
         Assert.All(all, c => Assert.True(PluginMoney.TryGetMinorUnitDigits(c.Alpha, out _)));
-        Assert.All(all, c => Assert.Equal(PluginMoney.GetMinorUnitDigits(c.Alpha), PluginMoney.GetMinorUnitDigits(c.Numeric)));
+        Assert.All(
+            all,
+            c => Assert.Equal(PluginMoney.GetMinorUnitDigits(c.Alpha), PluginMoney.GetMinorUnitDigits(c.Numeric)));
     }
 }

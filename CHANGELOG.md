@@ -4,6 +4,19 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-11-21
+
+A minor release; `minHostVersion` stays 0.8.0 and the SDK stays at 3.11.0. The webhook read request and the name, phone number and country of the payer need a host that supports them; on any other host they do nothing.
+
+### Added
+
+- An optional store webhook. The manifest now declares the `endpoints` capability and the callback route `POST /webhook`, and a new optional secret setting `webhook_secret` holds the secret of the webhook created in BTCPay Server. The `BTCPay-Sig` signature (`sha256=` and the hex HMAC SHA-256 of the raw body) is checked in constant time, then the store id must be the configured one and the invoice id must have the shape BTCPay writes. A verified webhook only asks the host to read the invoice (`IPluginHostPaymentApi.RequestOrderReadAsync`); it never marks anything paid and never carries a status. A missing secret, a missing header or a wrong signature is answered with 400, a verified webhook the plugin does not act on is acknowledged with 200, and any other route is answered with 404. Neither the secret, the signature nor the body is logged. With no secret saved the route refuses every call and payments are recorded by the host's regular check, exactly as before. Needs a host that offers `IPluginHostPaymentApi`; a host without it gets a plain acknowledgement.
+- The name, phone number and country of the payer are sent in the invoice metadata as `buyerName`, `buyerPhone` and `buyerCountry`, next to `buyerEmail`. A name has its control characters removed and is cut to 100 characters, a phone number is kept only as a plain number of at most 32 characters, and a country only as two ASCII letters in upper case; anything else is left out. None of them is logged. They need a host that fills the new `PaymentInstruction` members of SDK 3.11.0.
+
+### Changed
+
+- The README names the missing SDK capabilities (a pending refund result and a way to declare that a plugin makes no refunds) as the reason refunds stay unsupported.
+
 ## [1.2.0] - 2026-11-21
 
 A minor release; `minHostVersion` is now 0.8.0 and the SDK moves from 3.7.0 to 3.11.0.

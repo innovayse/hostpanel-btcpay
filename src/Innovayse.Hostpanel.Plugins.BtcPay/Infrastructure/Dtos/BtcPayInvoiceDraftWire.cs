@@ -36,12 +36,17 @@ internal sealed record BtcPayInvoiceDraftWire(
     {
         var description = string.IsNullOrWhiteSpace(instruction.Description)
             ? null
-            : Truncate(instruction.Description, MaxDescriptionLength);
+            : BtcPayText.Truncate(instruction.Description, MaxDescriptionLength);
         return new BtcPayInvoiceDraftWire(
             PluginMoney.ToDecimalText(instruction.AmountMinor, currency.Alpha),
             currency.Alpha,
             new BtcPayInvoiceDraftMetadataWire(
-                instruction.OrderNumber, description, BtcPayPayerDetails.Email(instruction.PayerEmail)),
+                instruction.OrderNumber,
+                description,
+                BtcPayPayerDetails.Email(instruction.PayerEmail),
+                BtcPayPayerDetails.Name(instruction.PayerName),
+                BtcPayPayerDetails.Phone(instruction.PayerPhone),
+                BtcPayPayerDetails.Country(instruction.BillingCountry)),
             new BtcPayInvoiceDraftCheckoutWire(
                 instruction.ReturnUrl,
                 BtcPayPayerDetails.Language(instruction.Language),
@@ -51,22 +56,5 @@ internal sealed record BtcPayInvoiceDraftWire(
                 options.SpeedPolicy?.ToString(),
                 options.DefaultPaymentMethod,
                 options.PaymentMethods.Count > 0 ? options.PaymentMethods : null));
-    }
-
-    /// <summary>
-    /// Cuts a text to a length limit without splitting a surrogate pair.
-    /// </summary>
-    /// <param name="value">The text.</param>
-    /// <param name="maxLength">The longest allowed length.</param>
-    /// <returns>The text, shortened when needed.</returns>
-    private static string Truncate(string value, int maxLength)
-    {
-        if (value.Length <= maxLength)
-        {
-            return value;
-        }
-
-        var length = char.IsHighSurrogate(value[maxLength - 1]) ? maxLength - 1 : maxLength;
-        return value[..length];
     }
 }
