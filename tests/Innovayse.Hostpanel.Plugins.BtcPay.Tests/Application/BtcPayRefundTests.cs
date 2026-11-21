@@ -10,23 +10,7 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Application;
 public sealed class BtcPayRefundTests
 {
     /// <summary>
-    /// The refund by amount alone is not supported and calls nothing.
-    /// </summary>
-    /// <returns>A task that completes when the assertions have run.</returns>
-    [Fact]
-    public async Task RefundAsync_ByAmount_IsNotSupportedAndCallsNothing()
-    {
-        var harness = new GatewayHarness();
-
-        var pending = harness.Gateway.RefundAsync(BtcPaySamples.InvoiceId, 500, CancellationToken.None);
-
-        var error = await Assert.ThrowsAsync<NotSupportedException>(() => pending);
-        Assert.Contains("pull payment", error.Message, StringComparison.Ordinal);
-        Assert.Empty(harness.Handler.Requests);
-    }
-
-    /// <summary>
-    /// The refund the host calls, with its stable refund id, is not supported either and calls nothing.
+    /// The refund the host calls, with its stable refund id, is not supported and calls nothing.
     /// </summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
@@ -39,6 +23,22 @@ public sealed class BtcPayRefundTests
 
         var error = await Assert.ThrowsAsync<NotSupportedException>(() => pending);
         Assert.Contains("pull payment", error.Message, StringComparison.Ordinal);
+        Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>
+    /// The overload without a host refund id is the default of the SDK, which refuses it, and nothing is sent.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_WithoutAHostId_IsNotSupportedAndCallsNothing()
+    {
+        var harness = new GatewayHarness();
+        IPaymentPlugin plugin = harness.Gateway;
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => plugin.RefundAsync(BtcPaySamples.InvoiceId, 500, CancellationToken.None));
+
         Assert.Empty(harness.Handler.Requests);
     }
 }

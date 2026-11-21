@@ -27,6 +27,6 @@ internal static class BtcPayInvoiceReuse
         return open
             && BtcPayIdentifiers.IsWellFormed(invoice.Id)
             && string.Equals(invoice.Currency, currency.Alpha, StringComparison.OrdinalIgnoreCase)
-            && BtcPayAmounts.ToMinor(invoice.Amount, currency.Exponent) == amountMinor;
+            && invoice.AmountMinor(currency) == amountMinor;
     }
 }

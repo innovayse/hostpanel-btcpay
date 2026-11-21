@@ -1,3 +1,4 @@
+using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.BtcPay.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Domain;
@@ -50,7 +51,7 @@ public sealed class BtcPayCurrenciesTests
 
         Assert.NotNull(currency);
         Assert.Equal(numeric, currency.Numeric);
-        Assert.Equal(exponent, currency.Exponent);
+        Assert.Equal(exponent, PluginMoney.GetMinorUnitDigits(currency.Alpha));
     }
 
     /// <summary>
@@ -68,16 +69,17 @@ public sealed class BtcPayCurrenciesTests
     }
 
     /// <summary>
-    /// Every currency has a three digit numeric code that no other has, and a minor unit the amounts can handle.
+    /// Every currency has a three digit numeric code that no other has, and a minor unit the SDK knows, the same for both codes.
     /// </summary>
     [Fact]
-    public void All_Currencies_HaveDistinctNumericCodesAndUsableExponents()
+    public void All_Currencies_HaveDistinctNumericCodesAndKnownMinorUnits()
     {
         var all = All();
 
         Assert.NotEmpty(all);
         Assert.Equal(all.Count, all.Select(c => c.Numeric).Distinct().Count());
         Assert.All(all, c => Assert.Matches("^[0-9]{3}$", c.Numeric));
-        Assert.All(all, c => Assert.InRange(c.Exponent, 0, BtcPayAmounts.MaxExponent));
+        Assert.All(all, c => Assert.True(PluginMoney.TryGetMinorUnitDigits(c.Alpha, out _)));
+        Assert.All(all, c => Assert.Equal(PluginMoney.GetMinorUnitDigits(c.Alpha), PluginMoney.GetMinorUnitDigits(c.Numeric)));
     }
 }

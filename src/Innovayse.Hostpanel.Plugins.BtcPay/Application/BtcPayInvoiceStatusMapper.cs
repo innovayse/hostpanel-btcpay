@@ -106,7 +106,7 @@ internal static class BtcPayInvoiceStatusMapper
             return null;
         }
 
-        var total = BtcPayAmounts.ToMinor(invoice.Amount, currency.Exponent);
+        var total = invoice.AmountMinor(currency);
         return total is > 0 ? total : null;
     }
 
