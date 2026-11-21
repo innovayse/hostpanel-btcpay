@@ -21,7 +21,7 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application;
 /// status. It reports a payment as paid only for a settled invoice, with the fiat price of the invoice as the amount.
 /// Payments settle only through that status call, which the host polls and which always reads the server's own state;
 /// the plugin takes no webhook. It does not implement <see cref="IPaymentCancelPlugin"/>: an unpaid invoice needs no
-/// call and expires on the server. It does not refund: see <see cref="RefundAsync(string, long, CancellationToken)"/>.
+/// call and expires on the server. It does not refund: see <see cref="RefundAsync(RefundInstruction, CancellationToken)"/>.
 /// It implements <see cref="IPluginStatus"/>, so the admin's Test Connection checks the API key and that the store has a
 /// payment method enabled. Before it creates an invoice it looks for an open one of the same order number and price, so
 /// a retry after a timeout does not leave an orphan.
@@ -227,16 +227,6 @@ public sealed class BtcPayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, I
         var reading = BtcPayInvoiceStatusMapper.Map(invoice, gatewayOrderId, currency);
         LogConcern(reading.Concern, gatewayOrderId);
         return reading.Status;
-    }
-
-    /// <inheritdoc/>
-    /// <returns>
-    /// Always a faulted task holding a <see cref="NotSupportedException"/>: a BTCPay refund is a pull payment the payer
-    /// claims, never a refund that is done when the call returns.
-    /// </returns>
-    public Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
-    {
-        return Task.FromException<string>(new NotSupportedException(RefundNotSupported));
     }
 
     /// <inheritdoc/>

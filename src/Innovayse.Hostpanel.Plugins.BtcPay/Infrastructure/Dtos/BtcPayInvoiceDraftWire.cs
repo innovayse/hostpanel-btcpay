@@ -31,7 +31,6 @@ internal sealed record BtcPayInvoiceDraftWire(
     /// <param name="currency">The currency of the amount.</param>
     /// <param name="options">The merchant's choices about how the invoice is paid.</param>
     /// <returns>The body to serialize.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The amount of the instruction is zero or negative.</exception>
     public static BtcPayInvoiceDraftWire From(
         PaymentInstruction instruction, BtcPayCurrency currency, BtcPayCheckoutOptions options)
     {
@@ -39,7 +38,7 @@ internal sealed record BtcPayInvoiceDraftWire(
             ? null
             : Truncate(instruction.Description, MaxDescriptionLength);
         return new BtcPayInvoiceDraftWire(
-            BtcPayAmounts.ToText(instruction.AmountMinor, currency.Exponent),
+            PluginMoney.ToDecimalText(instruction.AmountMinor, currency.Alpha),
             currency.Alpha,
             new BtcPayInvoiceDraftMetadataWire(
                 instruction.OrderNumber, description, BtcPayPayerDetails.Email(instruction.PayerEmail)),

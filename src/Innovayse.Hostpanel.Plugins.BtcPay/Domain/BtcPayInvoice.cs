@@ -1,3 +1,5 @@
+using Hostpanel.Sdk.Plugins.Payment;
+
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain;
 
 /// <summary>
@@ -18,4 +20,29 @@ internal sealed record BtcPayInvoice(
     string? AdditionalStatus,
     string? Currency,
     string? Amount,
-    string? CheckoutLink);
+    string? CheckoutLink)
+{
+    /// <summary>
+    /// Reads the invoice price into minor units of the given currency, exactly: text that is not a plain decimal amount,
+    /// that would need rounding or that does not fit a 64 bit integer is refused, never guessed.
+    /// </summary>
+    /// <param name="currency">The currency the price is read in.</param>
+    /// <returns>The price in minor units, or <see langword="null"/> when BTCPay wrote no usable price.</returns>
+    public long? AmountMinor(BtcPayCurrency currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+        if (string.IsNullOrEmpty(Amount))
+        {
+            return null;
+        }
+
+        try
+        {
+            return PluginMoney.ToMinorUnits(Amount, currency.Alpha);
+        }
+        catch (Exception error) when (error is FormatException or OverflowException)
+        {
+            return null;
+        }
+    }
+}

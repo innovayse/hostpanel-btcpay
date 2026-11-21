@@ -11,7 +11,7 @@ accepts; the plugin reports the payment to the host. It uses the Greenfield API 
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `btcpay`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -116,8 +116,8 @@ reads, so the warning stays in the log for as long as the invoice stays in that 
 ## Refunds
 
 Refunds are not made by this plugin. A BTCPay refund is a **pull payment** that the payer claims in their own wallet, so
-it is not a refund that is done when the API call returns, and the host would record it as done. Both `RefundAsync`
-overloads return a task that fails with `NotSupportedException` and call nothing, so the host can never record a refund
+it is not a refund that is done when the API call returns, and the host would record it as done. `RefundAsync`
+returns a task that fails with `NotSupportedException` and calls nothing, so the host can never record a refund
 that did not happen. Create the refund in BTCPay Server, then record it in the panel.
 
 The plugin does not implement `IPaymentCancelPlugin`: an unpaid invoice needs no call and expires on the server.
