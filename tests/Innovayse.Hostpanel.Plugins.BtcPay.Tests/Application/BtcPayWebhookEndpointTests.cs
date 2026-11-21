@@ -174,7 +174,8 @@ public sealed class BtcPayWebhookEndpointTests
     }
 
     /// <summary>
-    /// A host that cannot be asked to read an order still gets a plain acknowledgement, and the plugin does nothing else.
+    /// A host that cannot be asked to read an order still gets a plain acknowledgement, and the plugin does nothing
+    /// else.
     /// </summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]

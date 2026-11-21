@@ -117,7 +117,9 @@ internal static class BtcPayPayerDetails
     /// <summary>
     /// Reads the country of the payer.
     /// </summary>
-    /// <param name="country">The ISO 3166-1 alpha-2 code the host passes, in any case; may be <see langword="null"/>.</param>
+    /// <param name="country">
+    /// The ISO 3166-1 alpha-2 code the host passes, in any case; may be <see langword="null"/>.
+    /// </param>
     /// <returns>The code in upper case, or <see langword="null"/> when it is not two ASCII letters.</returns>
     public static string? Country(string? country)
     {

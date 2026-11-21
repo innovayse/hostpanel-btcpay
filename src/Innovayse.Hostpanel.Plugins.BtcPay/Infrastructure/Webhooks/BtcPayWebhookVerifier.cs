@@ -18,8 +18,9 @@ internal sealed class BtcPayWebhookVerifier : IBtcPayWebhookVerifier
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A missing header, one without the <c>sha256=</c> prefix and a mismatch are all <see langword="false"/>. The digest
-    /// is compared without regard to the case of the hex, and in the same time whatever the first differing character is.
+    /// A missing header, one without the <c>sha256=</c> prefix and a mismatch are all <see langword="false"/>. The
+    /// digest is compared without regard to the case of the hex, and in the same time whatever the first differing
+    /// character is.
     /// </remarks>
     public bool IsAuthentic(string secret, string? signature, ReadOnlySpan<byte> body)
     {

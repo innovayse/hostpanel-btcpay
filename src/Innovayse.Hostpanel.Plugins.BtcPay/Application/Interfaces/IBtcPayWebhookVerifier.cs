@@ -13,7 +13,9 @@ internal interface IBtcPayWebhookVerifier
     /// <param name="signature">
     /// The value of the signature header; may be <see langword="null"/> when the header was missing.
     /// </param>
-    /// <param name="body">The webhook body exactly as received, byte for byte; it is untrusted, whatever it holds.</param>
+    /// <param name="body">
+    /// The webhook body exactly as received, byte for byte; it is untrusted, whatever it holds.
+    /// </param>
     /// <returns>
     /// <see langword="true"/> only when the signature matches; a missing or malformed signature is
     /// <see langword="false"/>, never an exception.

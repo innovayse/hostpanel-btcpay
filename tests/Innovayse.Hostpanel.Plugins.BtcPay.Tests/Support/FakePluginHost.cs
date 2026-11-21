@@ -4,8 +4,8 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Tests.Support;
 
 /// <summary>
 /// A stand-in for the host facts a call carries, without the payment capability: a callback never reads them, so every
-/// member refuses, and a test fails loudly if the plugin ever starts to. It is the host of a version that cannot be asked
-/// to read an order.
+/// member refuses, and a test fails loudly if the plugin ever starts to. It is the host of a version that cannot be
+/// asked to read an order.
 /// </summary>
 internal class FakePluginHost : IPluginHostApi
 {

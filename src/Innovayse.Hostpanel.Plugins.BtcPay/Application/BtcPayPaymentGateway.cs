@@ -27,9 +27,9 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application;
 /// Payments settle only through that status call, which always reads the server's own state. The host polls it, and the
 /// optional store webhook (<see cref="IPluginEndpoints"/>) only asks the host to poll sooner: a verified webhook never
 /// marks anything paid. It does not refund: see <see cref="RefundAsync(RefundInstruction, CancellationToken)"/>.
-/// It implements <see cref="IPluginStatus"/>, so the admin's Test Connection checks the API key and that the store has a
-/// payment method enabled. Before it creates an invoice it looks for an open one of the same order number and price, so
-/// a retry after a timeout does not leave an orphan.
+/// It implements <see cref="IPluginStatus"/>, so the admin's Test Connection checks the API key and that the store has
+/// a payment method enabled. Before it creates an invoice it looks for an open one of the same order number and price,
+/// so a retry after a timeout does not leave an orphan.
 /// Configured from the admin Integrations page through the <c>integration:btcpay:*</c> settings.
 /// </summary>
 public sealed class BtcPayPaymentGateway
@@ -264,14 +264,55 @@ public sealed class BtcPayPaymentGateway
     }
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="gatewayOrderId"/> is not an invoice id BTCPay writes.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">A setting is missing or malformed.</exception>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    public async Task<GatewayPaymentStatus> GetStatusAsync(string gatewayOrderId, CancellationToken ct)
+    {
+        if (!BtcPayIdentifiers.IsWellFormed(gatewayOrderId))
+        {
+            throw new ArgumentException("The gateway order id is not a BTCPay invoice id.", nameof(gatewayOrderId));
+        }
+
+        var options = ConfiguredOptions();
+        var currency = RequireCurrency();
+
+        BtcPayInvoice invoice;
+        try
+        {
+            invoice = await CreateClient(options).GetInvoiceAsync(gatewayOrderId, ct);
+        }
+        catch (BtcPayApiException ex) when (ex.Kind == BtcPayFailureKind.InvoiceNotFound)
+        {
+            return BtcPayInvoiceStatusMapper.NotFound(ex.ErrorCode);
+        }
+
+        var reading = BtcPayInvoiceStatusMapper.Map(invoice, gatewayOrderId, currency);
+        LogConcern(reading.Concern, gatewayOrderId);
+        return reading.Status;
+    }
+
+    /// <inheritdoc/>
+    /// <returns>
+    /// Always a faulted task holding a <see cref="NotSupportedException"/>: a BTCPay refund is a pull payment the payer
+    /// claims, never a refund that is done when the call returns.
+    /// </returns>
+    public Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
+    {
+        return Task.FromException<string>(new NotSupportedException(RefundNotSupported));
+    }
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Only the store webhook declared in <c>plugin.json</c> is answered. The body is verified with the webhook secret
     /// first (a missing secret or a bad signature is a 400), then the store id must be the configured one and the
     /// invoice id must have the shape BTCPay writes. The webhook never marks anything paid and never carries a status:
     /// it only asks the host to read the invoice now, when the host offers that (<see cref="IPluginHostPaymentApi"/>),
-    /// and the status the host records is the one <see cref="GetStatusAsync(string, CancellationToken)"/> reads from the
-    /// server. A verified webhook the plugin does not act on is acknowledged with 200 all the same, because a non 2xx
-    /// answer only makes BTCPay send it again. Neither the secret, the signature nor the body is ever logged.
+    /// and the status the host records is the one <see cref="GetStatusAsync(string, CancellationToken)"/> reads from
+    /// the server. A verified webhook the plugin does not act on is acknowledged with 200 all the same, because a non
+    /// 2xx answer only makes BTCPay send it again. Neither the secret, the signature nor the body is ever logged.
     /// </remarks>
     public async Task<PluginReply> HandleAsync(PluginCall call, CancellationToken ct)
     {
