@@ -12,9 +12,25 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Infrastructure.Dtos;
 /// <param name="BuyerEmail">
 /// The e-mail address of the payer, which BTCPay shows in the invoice details; <see langword="null"/> writes nothing.
 /// </param>
+/// <param name="BuyerName">
+/// The name of the payer, shown in the invoice details; <see langword="null"/> writes nothing.
+/// </param>
+/// <param name="BuyerPhone">
+/// The phone number of the payer, shown in the invoice details; <see langword="null"/> writes nothing.
+/// </param>
+/// <param name="BuyerCountry">
+/// The country of the payer as an ISO 3166-1 alpha-2 code, shown in the invoice details; <see langword="null"/> writes
+/// nothing.
+/// </param>
 internal sealed record BtcPayInvoiceDraftMetadataWire(
     [property: JsonPropertyName("orderId")] string OrderId,
     [property: JsonPropertyName("itemDesc"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ItemDesc,
     [property: JsonPropertyName("buyerEmail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? BuyerEmail);
+    string? BuyerEmail,
+    [property: JsonPropertyName("buyerName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? BuyerName,
+    [property: JsonPropertyName("buyerPhone"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? BuyerPhone,
+    [property: JsonPropertyName("buyerCountry"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? BuyerCountry);

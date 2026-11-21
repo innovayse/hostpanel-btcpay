@@ -514,4 +514,58 @@ public sealed class BtcPayCreatePaymentTests
         Assert.False(body.RootElement.GetProperty("checkout").TryGetProperty("defaultLanguage", out _));
         Assert.False(body.RootElement.GetProperty("metadata").TryGetProperty("buyerEmail", out _));
     }
+
+    /// <summary>
+    /// The name, phone number and country of the payer go into the metadata, cleaned, and into no log line.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_PayerNamePhoneAndCountry_AreSentCleanedAndNeverLogged()
+    {
+        var harness = new GatewayHarness();
+        ReplyWithInvoice(harness, BtcPaySamples.Invoice("New"));
+
+        await harness.Gateway.CreatePaymentAsync(
+            Instruction with { PayerName = "  Anna Hakobyan ", PayerPhone = " +374 77 123456 ", BillingCountry = "am" },
+            CancellationToken.None);
+
+        using var body = SentBody(harness);
+        var metadata = body.RootElement.GetProperty("metadata");
+        Assert.Equal("Anna Hakobyan", metadata.GetProperty("buyerName").GetString());
+        Assert.Equal("+374 77 123456", metadata.GetProperty("buyerPhone").GetString());
+        Assert.Equal("AM", metadata.GetProperty("buyerCountry").GetString());
+        Assert.All(
+            harness.Logger.Entries,
+            entry =>
+            {
+                Assert.DoesNotContain("Anna", entry.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain("+374", entry.Message, StringComparison.Ordinal);
+            });
+    }
+
+    /// <summary>
+    /// A payer with no name, phone number or country, or with ones that cannot be used, sends none of the members.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_NoOrUnusablePayerDetails_AreLeftOut()
+    {
+        var harness = new GatewayHarness();
+        ReplyWithInvoice(harness, BtcPaySamples.Invoice("New"));
+        ReplyWithInvoice(harness, BtcPaySamples.Invoice("New"));
+
+        await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+        await harness.Gateway.CreatePaymentAsync(
+            Instruction with { PayerName = "  ", PayerPhone = "call me", BillingCountry = "ARM" },
+            CancellationToken.None);
+
+        foreach (var post in harness.Handler.Requests.Where(request => request.Method == HttpMethod.Post))
+        {
+            using var body = JsonDocument.Parse(post.Body);
+            var metadata = body.RootElement.GetProperty("metadata");
+            Assert.False(metadata.TryGetProperty("buyerName", out _));
+            Assert.False(metadata.TryGetProperty("buyerPhone", out _));
+            Assert.False(metadata.TryGetProperty("buyerCountry", out _));
+        }
+    }
 }

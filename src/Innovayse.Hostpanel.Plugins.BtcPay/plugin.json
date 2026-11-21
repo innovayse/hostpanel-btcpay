@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "btcpay",
   "name": "BTCPay Server",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Innovayse",
   "description": "Bitcoin and other coin payments through your own self-hosted BTCPay Server, priced in your currency.",
   "type": "Payment",
@@ -19,6 +19,14 @@
   "supportUrl": "https://github.com/innovayse/hostpanel-btcpay/issues",
   "showInIntegrations": true,
   "integrationsCategory": "Payment Gateways",
+  "capabilities": [
+    "endpoints"
+  ],
+  "api": {
+    "callbacks": [
+      { "method": "post", "path": "/webhook" }
+    ]
+  },
   "settings": [
     {
       "key": "server_url",
@@ -124,6 +132,13 @@
       "type": "text",
       "required": false,
       "description": "setting.paymentMethods.help"
+    },
+    {
+      "key": "webhook_secret",
+      "label": "setting.webhookSecret",
+      "type": "secret",
+      "required": false,
+      "description": "setting.webhookSecret.help"
     }
   ],
   "locales": {
@@ -147,7 +162,9 @@
       "setting.defaultPaymentMethod": "Default payment method",
       "setting.defaultPaymentMethod.help": "Optional. The payment method the checkout page opens with, written as BTCPay Server writes it, for example BTC-CHAIN. Empty uses the store setting.",
       "setting.paymentMethods": "Payment methods",
-      "setting.paymentMethods.help": "Optional. The payment methods the payer may choose from, separated by commas, for example BTC-CHAIN,BTC-LN. Empty offers every method the store has enabled."
+      "setting.paymentMethods.help": "Optional. The payment methods the payer may choose from, separated by commas, for example BTC-CHAIN,BTC-LN. Empty offers every method the store has enabled.",
+      "setting.webhookSecret": "Webhook secret",
+      "setting.webhookSecret.help": "Optional. Lets BTCPay Server tell the panel at once when an invoice changes, so a payment is recorded without waiting for the next check. In your store, open Settings, Webhooks, create a webhook with the payload URL the panel shows for this plugin, choose the events about invoices (settled, processing, expired, invalid), set a secret and paste the same secret here. The webhook only prompts a check, the panel still asks BTCPay Server for the invoice. Empty refuses every webhook and payments are recorded by the regular check only."
     },
     "ru": {
       "setting.serverUrl": "Адрес BTCPay Server",
@@ -169,7 +186,9 @@
       "setting.defaultPaymentMethod": "Способ оплаты по умолчанию",
       "setting.defaultPaymentMethod.help": "Необязательно. Способ оплаты, с которого открывается страница оплаты, в написании BTCPay Server, например BTC-CHAIN. Пусто: настройка магазина.",
       "setting.paymentMethods": "Способы оплаты",
-      "setting.paymentMethods.help": "Необязательно. Способы оплаты на выбор плательщику через запятую, например BTC-CHAIN,BTC-LN. Пусто: все способы, включённые в магазине."
+      "setting.paymentMethods.help": "Необязательно. Способы оплаты на выбор плательщику через запятую, например BTC-CHAIN,BTC-LN. Пусто: все способы, включённые в магазине.",
+      "setting.webhookSecret": "Секрет webhook",
+      "setting.webhookSecret.help": "Необязательно. Позволяет BTCPay Server сразу сообщать панели об изменении счёта, чтобы платёж записывался без ожидания очередной проверки. В магазине откройте Settings, Webhooks, создайте webhook с адресом (payload URL), который панель показывает для этого плагина, выберите события счетов (settled, processing, expired, invalid), задайте секрет и вставьте тот же секрет сюда. Webhook лишь запускает проверку, панель по-прежнему сама запрашивает счёт у BTCPay Server. Пусто: любой webhook отклоняется, платежи записываются только регулярной проверкой."
     },
     "hy": {
       "setting.serverUrl": "BTCPay Server-ի հասցե",
@@ -191,7 +210,9 @@
       "setting.defaultPaymentMethod": "Վճարման նախնական եղանակ",
       "setting.defaultPaymentMethod.help": "Ըստ ցանկության։ Վճարման եղանակը, որով բացվում է վճարման էջը, գրված այնպես, ինչպես գրում է BTCPay Server-ը, օրինակ BTC-CHAIN։ Դատարկ լինելու դեպքում գործում է խանութի կարգավորումը։",
       "setting.paymentMethods": "Վճարման եղանակներ",
-      "setting.paymentMethods.help": "Ըստ ցանկության։ Վճարողի ընտրության եղանակները ստորակետով, օրինակ BTC-CHAIN,BTC-LN։ Դատարկ լինելու դեպքում առաջարկվում են խանութում միացված բոլոր եղանակները։"
+      "setting.paymentMethods.help": "Ըստ ցանկության։ Վճարողի ընտրության եղանակները ստորակետով, օրինակ BTC-CHAIN,BTC-LN։ Դատարկ լինելու դեպքում առաջարկվում են խանութում միացված բոլոր եղանակները։",
+      "setting.webhookSecret": "Webhook-ի գաղտնաբառ",
+      "setting.webhookSecret.help": "Ըստ ցանկության։ Թույլ է տալիս BTCPay Server-ին անմիջապես տեղեկացնել վահանակին հաշվի փոփոխության մասին, որպեսզի վճարումը գրանցվի առանց հաջորդ ստուգումը սպասելու։ Խանութում բացեք Settings, Webhooks, ստեղծեք webhook այն հասցեով (payload URL), որը վահանակը ցույց է տալիս այս պլագինի համար, ընտրեք հաշիվների իրադարձությունները (settled, processing, expired, invalid), սահմանեք գաղտնաբառ և նույնը տեղադրեք այստեղ։ Webhook-ը միայն սկսում է ստուգումը, վահանակը հաշիվը դարձյալ ինքն է հարցնում BTCPay Server-ից։ Դատարկ լինելու դեպքում ցանկացած webhook մերժվում է, վճարումները գրանցվում են միայն կանոնավոր ստուգմամբ։"
     }
   }
 }

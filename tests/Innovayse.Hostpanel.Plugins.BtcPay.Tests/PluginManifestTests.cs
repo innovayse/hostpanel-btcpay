@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
+using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Manifest;
 using Hostpanel.Sdk.Plugins.Payment;
@@ -100,28 +101,36 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The plugin declares no capability, no route and no external origin: settlement is the host polling the status,
-    /// so there is nothing to forward and no page to embed.
+    /// The webhook is declared as the one callback route, a POST with no permission and no streaming, the manifest
+    /// promises the endpoints capability, and the gateway implements the interface that promise means. No client or
+    /// admin route and no external origin is declared: BTCPay is the merchant's own server and the webhook is inbound.
     /// </summary>
     [Fact]
-    public void Manifest_Routes_AreNoneAndNoCapabilityOrOriginIsDeclared()
+    public void Manifest_Webhook_IsDeclaredAsTheOnlyCallbackRoute()
     {
         var manifest = Load();
 
-        Assert.Empty(manifest.Capabilities);
-        Assert.Empty(manifest.Api.Callbacks);
+        Assert.Equal(new[] { PluginCapabilities.Endpoints }, manifest.Capabilities.ToArray());
+        var route = Assert.Single(manifest.Api.Callbacks);
+        Assert.Equal(PluginRouteMethod.Post, route.Method);
+        Assert.Equal(BtcPayPaymentGateway.WebhookRoute, route.Path);
+        Assert.Empty(manifest.Api.CallbackProblems());
         Assert.Empty(manifest.Api.Client);
         Assert.Empty(manifest.Api.Admin);
         Assert.Empty(manifest.ExternalOrigins);
+        Assert.True(typeof(IPluginEndpoints).IsAssignableFrom(typeof(BtcPayPaymentGateway)));
     }
 
     /// <summary>
-    /// The gateway does not claim the cancel capability: an unpaid invoice needs no call and expires on the server.
+    /// The webhook secret is an optional secret setting, so the host stores it encrypted and never shows it again.
     /// </summary>
     [Fact]
-    public void Gateway_Type_IsNotAPaymentCancelPlugin()
+    public void Manifest_WebhookSecret_IsAnOptionalSecret()
     {
-        Assert.False(typeof(IPaymentCancelPlugin).IsAssignableFrom(typeof(BtcPayPaymentGateway)));
+        var setting = Load().GetSettings().Single(s => s.Key == BtcPayConfigKeys.WebhookSecret);
+
+        Assert.Equal(PluginSettingType.Secret, setting.Type);
+        Assert.False(setting.Required);
     }
 
     /// <summary>
@@ -211,6 +220,7 @@ public sealed class PluginManifestTests
             BtcPayConfigKeys.SpeedPolicy,
             BtcPayConfigKeys.DefaultPaymentMethod,
             BtcPayConfigKeys.PaymentMethods,
+            BtcPayConfigKeys.WebhookSecret,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
         Assert.Equal(read, declared);
