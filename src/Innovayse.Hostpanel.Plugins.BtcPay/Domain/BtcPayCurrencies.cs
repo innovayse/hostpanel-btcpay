@@ -1,3 +1,5 @@
+using Hostpanel.Sdk.Plugins.Payment;
+
 namespace Innovayse.Hostpanel.Plugins.BtcPay.Domain;
 
 /// <summary>
@@ -8,7 +10,7 @@ internal static class BtcPayCurrencies
 {
     /// <summary>
     /// The currencies offered in the <c>currency</c> setting, with their ISO 4217 numeric code. The digits of the minor
-    /// unit come from <see cref="Hostpanel.Sdk.Plugins.Payment.PluginMoney"/>.
+    /// unit come from <see cref="PluginMoney"/>.
     /// </summary>
     private static readonly BtcPayCurrency[] Supported =
     [
