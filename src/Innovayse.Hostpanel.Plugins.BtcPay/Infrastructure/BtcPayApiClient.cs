@@ -130,6 +130,76 @@ internal sealed class BtcPayApiClient : IBtcPayApi
             .Count(method => method.Enabled != false);
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentOutOfRangeException">The amount is zero or negative.</exception>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    public async Task<BtcPayPullPayment> RefundInvoiceAsync(
+        string invoiceId, string name, long amountMinor, BtcPayCurrency currency, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amountMinor);
+        var draft = new BtcPayRefundDraftWire(
+            name,
+            BtcPayRefundDraftWire.CustomVariant,
+            PluginMoney.ToDecimalText(amountMinor, currency.Alpha),
+            currency.Alpha);
+        var path = BtcPayEndpoints.InvoiceRefund(_options.StoreId, invoiceId);
+        var text = await SendAsync(
+            HttpMethod.Post, path, BtcPayOperation.RefundInvoice, JsonSerializer.Serialize(draft), ct);
+        return ReadOne<BtcPayPullPaymentWire>(text, BtcPayOperation.RefundInvoice).ToDomain();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    public async Task<IReadOnlyList<BtcPayPullPayment>> FindPullPaymentsAsync(CancellationToken ct)
+    {
+        var path = BtcPayEndpoints.PullPaymentsOfStore(_options.StoreId);
+        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.FindPullPayments, null, ct);
+        return ReadList<BtcPayPullPaymentWire>(text, BtcPayOperation.FindPullPayments)
+            .Select(wire => wire.ToDomain())
+            .ToList();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    public async Task<BtcPayPullPayment> GetPullPaymentAsync(string pullPaymentId, CancellationToken ct)
+    {
+        var path = BtcPayEndpoints.PullPayment(pullPaymentId);
+        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.GetPullPayment, null, ct);
+        return ReadOne<BtcPayPullPaymentWire>(text, BtcPayOperation.GetPullPayment).ToDomain();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    public async Task<IReadOnlyList<BtcPayPayout>> GetPayoutsAsync(string pullPaymentId, CancellationToken ct)
+    {
+        var path = BtcPayEndpoints.PayoutsOfPullPayment(pullPaymentId);
+        var text = await SendAsync(HttpMethod.Get, path, BtcPayOperation.GetPayouts, null, ct);
+        return ReadList<BtcPayPayoutWire>(text, BtcPayOperation.GetPayouts).Select(wire => wire.ToDomain()).ToList();
+    }
+
+    /// <summary>
+    /// Reads a success body that is one JSON object into the wire record it holds.
+    /// </summary>
+    /// <typeparam name="T">The wire record.</typeparam>
+    /// <param name="text">The response body text.</param>
+    /// <param name="operation">What was being done, for the error message.</param>
+    /// <returns>The record.</returns>
+    /// <exception cref="BtcPayApiException">The body is not the JSON the call promises.</exception>
+    private static T ReadOne<T>(string text, BtcPayOperation operation)
+        where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(text)
+                ?? throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
+        }
+        catch (JsonException)
+        {
+            // The fault is dropped, not chained: its text can quote the body.
+            throw new BtcPayApiException(operation, BtcPayFailureKind.UnreadableAnswer);
+        }
+    }
+
     /// <summary>
     /// Reads the body of an answer as UTF-8 text, but never more than <see cref="MaxResponseBytes"/> bytes, with the
     /// bounded read of the shared helper. The answer arrives with its headers read only (see <see cref="SendAsync"/>),

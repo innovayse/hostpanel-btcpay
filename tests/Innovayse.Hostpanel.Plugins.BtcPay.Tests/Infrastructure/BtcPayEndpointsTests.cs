@@ -52,6 +52,20 @@ public sealed class BtcPayEndpointsTests
     }
 
     /// <summary>
+    /// The refund path is the store-scoped Greenfield route, and both ids are escaped so neither can change the path.
+    /// </summary>
+    [Fact]
+    public void InvoiceRefund_StoreAndInvoice_IsTheStoreScopedRouteWithEscapedIds()
+    {
+        Assert.Equal(
+            "/api/v1/stores/StoreAbc123/invoices/InvoiceAbc123/refund",
+            BtcPayEndpoints.InvoiceRefund("StoreAbc123", "InvoiceAbc123"));
+        Assert.Equal(
+            "/api/v1/stores/a%2Fb/invoices/c%20d%3Fe/refund",
+            BtcPayEndpoints.InvoiceRefund("a/b", "c d?e"));
+    }
+
+    /// <summary>
     /// The payment methods path asks for the enabled ones only, and the key path is the Greenfield one.
     /// </summary>
     [Fact]

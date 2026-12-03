@@ -26,14 +26,16 @@ namespace Innovayse.Hostpanel.Plugins.BtcPay.Application;
 /// status. It reports a payment as paid only for a settled invoice, with the fiat price of the invoice as the amount.
 /// Payments settle only through that status call, which always reads the server's own state. The host polls it, and the
 /// optional store webhook (<see cref="IPluginEndpoints"/>) only asks the host to poll sooner: a verified webhook never
-/// marks anything paid. It does not refund: see <see cref="RefundAsync(RefundInstruction, CancellationToken)"/>.
+/// marks anything paid. A refund is a pull payment the payer claims in their own wallet, so it implements
+/// <see cref="IPaymentRefundStatePlugin"/>: <see cref="StartRefundAsync"/> answers the refund as pending with the claim
+/// page, and <see cref="GetRefundStateAsync"/> reads its payouts until it was paid out or can no longer be claimed.
 /// It implements <see cref="IPluginStatus"/>, so the admin's Test Connection checks the API key and that the store has
 /// a payment method enabled. Before it creates an invoice it looks for an open one of the same order number and price,
 /// so a retry after a timeout does not leave an orphan.
 /// Configured from the admin Integrations page through the <c>integration:btcpay:*</c> settings.
 /// </summary>
 public sealed class BtcPayPaymentGateway
-    : PaymentGatewayBase, IPaymentPlugin, IPluginEndpoints, IPluginStatus
+    : PaymentGatewayBase, IPaymentPlugin, IPaymentRefundStatePlugin, IPluginEndpoints, IPluginStatus
 {
     /// <summary>
     /// The plugin id as declared in plugin.json.
@@ -126,9 +128,9 @@ public sealed class BtcPayPaymentGateway
     /// The message of the refusal to refund.
     /// </summary>
     private const string RefundNotSupported =
-        "BTCPay Server payments are not refunded by this plugin: a refund there is a pull payment that the payer "
-        + "claims in their own wallet, so it is not a refund that is done when the call returns. Create the refund "
-        + "in BTCPay Server, then record it in the panel.";
+        "A BTCPay Server refund is a pull payment that the payer claims in their own wallet, so it is not a refund "
+        + "that is done when the call returns. It is made only through the refund state capability of the SDK, which "
+        + "this host did not use.";
 
     /// <summary>
     /// Structured logger, also passed through to the API client.
@@ -297,11 +299,142 @@ public sealed class BtcPayPaymentGateway
     /// <inheritdoc/>
     /// <returns>
     /// Always a faulted task holding a <see cref="NotSupportedException"/>: a BTCPay refund is a pull payment the payer
-    /// claims, never a refund that is done when the call returns.
+    /// claims, never a refund that is done when the call returns, so it is made only through
+    /// <see cref="StartRefundAsync"/>, which a host with the refund state capability calls instead.
     /// </returns>
     public Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
     {
         return Task.FromException<string>(new NotSupportedException(RefundNotSupported));
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// The order id is not a BTCPay invoice id, the refund id cannot be written into a name, or the amount is not positive.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">A setting is missing or malformed, or BTCPay answered without a usable pull payment id.</exception>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    /// <remarks>
+    /// The refund is a pull payment of exactly the refunded amount in the configured currency, named after the host's
+    /// refund id. The Greenfield refund call has no idempotency key, so the store's pull payments are searched for that
+    /// name first and a retry of the same refund id answers the pull payment the first attempt created; nothing is
+    /// created twice. A pull payment that was just created is pending, with its claim page when that page is on the
+    /// configured server.
+    /// </remarks>
+    public async Task<PaymentRefundResult> StartRefundAsync(RefundInstruction instruction, CancellationToken ct)
+    {
+        var (invoiceId, name) = CheckRefund(instruction);
+        var options = ConfiguredOptions();
+        var currency = RequireCurrency();
+        var client = CreateClient(options);
+
+        var existing = (await client.FindPullPaymentsAsync(ct))
+            .FirstOrDefault(pull => string.Equals(pull.Name, name, StringComparison.Ordinal)
+                && BtcPayIdentifiers.IsWellFormed(pull.Id));
+        if (existing is not null)
+        {
+            _logger.LogInformation(
+                "BTCPay refund {RefundId} of invoice {InvoiceId} already has pull payment {PullPaymentId}; it is read, not created again",
+                instruction.RefundId, invoiceId, existing.Id);
+            return await ReadRefundAsync(client, existing.Id!, instruction.AmountMinor, currency, options.ServerAddress, ct);
+        }
+
+        var created = await client.RefundInvoiceAsync(invoiceId, name, instruction.AmountMinor, currency, ct);
+        if (!BtcPayIdentifiers.IsWellFormed(created.Id))
+        {
+            throw new InvalidOperationException("BTCPay: the refund answer does not name a usable pull payment id.");
+        }
+
+        _logger.LogInformation(
+            "BTCPay refund {RefundId} of invoice {InvoiceId} created pull payment {PullPaymentId}",
+            instruction.RefundId, invoiceId, created.Id);
+        return PaymentRefundResult.Pending(created.Id, BtcPayRefundStateMapper.ClaimPage(created.ViewLink, options.ServerAddress));
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The instruction or the reference is not one this plugin writes.</exception>
+    /// <exception cref="InvalidOperationException">A setting is missing or malformed, or the pull payment is not this refund's.</exception>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    /// <remarks>
+    /// Reads the pull payment and its payouts and changes nothing. The pull payment must carry this refund's name, so a
+    /// reference of another refund is never read as this one. See <see cref="BtcPayRefundStateMapper"/> for the rules.
+    /// </remarks>
+    public async Task<PaymentRefundResult> GetRefundStateAsync(
+        RefundInstruction instruction, string gatewayReference, CancellationToken ct)
+    {
+        var (_, name) = CheckRefund(instruction);
+        if (!BtcPayIdentifiers.IsWellFormed(gatewayReference))
+        {
+            throw new ArgumentException("The gateway reference is not a BTCPay pull payment id.", nameof(gatewayReference));
+        }
+
+        var options = ConfiguredOptions();
+        var currency = RequireCurrency();
+        var client = CreateClient(options);
+        var pull = await client.GetPullPaymentAsync(gatewayReference, ct);
+        if (!string.Equals(pull.Id, gatewayReference, StringComparison.Ordinal)
+            || !string.Equals(pull.Name, name, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("BTCPay: the pull payment is not the one this refund created.");
+        }
+
+        return await ReadRefundAsync(client, gatewayReference, instruction.AmountMinor, currency, options.ServerAddress, ct, pull);
+    }
+
+    /// <summary>
+    /// Checks a refund instruction and builds the name of its pull payment.
+    /// </summary>
+    /// <param name="instruction">The instruction.</param>
+    /// <returns>The invoice id and the pull payment name.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The instruction is not one this plugin can refund.</exception>
+    private static (string InvoiceId, string Name) CheckRefund(RefundInstruction instruction)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instruction.AmountMinor);
+        if (!BtcPayIdentifiers.IsWellFormed(instruction.GatewayOrderId))
+        {
+            throw new ArgumentException("The gateway order id is not a BTCPay invoice id.", nameof(instruction));
+        }
+
+        return (instruction.GatewayOrderId, BtcPayRefundNames.For(instruction.RefundId));
+    }
+
+    /// <summary>
+    /// Reads where a refund's pull payment stands and logs a pull payment that needs the merchant.
+    /// </summary>
+    /// <param name="client">The client to ask the server with.</param>
+    /// <param name="pullPaymentId">The pull payment id.</param>
+    /// <param name="amountMinor">The refunded amount in minor units.</param>
+    /// <param name="currency">The refund currency.</param>
+    /// <param name="serverAddress">The configured server address.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="pull">The pull payment when already read; otherwise it is read here.</param>
+    /// <returns>The SDK refund state.</returns>
+    /// <exception cref="BtcPayApiException">BTCPay refused the call or could not be reached.</exception>
+    private async Task<PaymentRefundResult> ReadRefundAsync(
+        IBtcPayApi client,
+        string pullPaymentId,
+        long amountMinor,
+        BtcPayCurrency currency,
+        string serverAddress,
+        CancellationToken ct,
+        BtcPayPullPayment? pull = null)
+    {
+        pull ??= await client.GetPullPaymentAsync(pullPaymentId, ct);
+        var payouts = await client.GetPayoutsAsync(pullPaymentId, ct);
+        var reading = BtcPayRefundStateMapper.Map(
+            pull with { Id = pullPaymentId }, payouts, amountMinor, currency, serverAddress);
+        if (reading.NeedsOperator)
+        {
+            _logger.LogWarning(
+                "BTCPay pull payment {PullPaymentId} was archived after a part of it was paid out; settle the rest in "
+                + "BTCPay Server and record it in the panel",
+                pullPaymentId);
+        }
+
+        return reading.Result;
     }
 
     /// <inheritdoc/>

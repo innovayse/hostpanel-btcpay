@@ -64,4 +64,48 @@ internal interface IBtcPayApi
     /// is a refusal with status 403) or cannot be reached.
     /// </remarks>
     Task<int> CountEnabledPaymentMethodsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Refunds an invoice: BTCPay creates a pull payment of a custom amount that the payee claims in their own wallet.
+    /// </summary>
+    /// <param name="invoiceId">The BTCPay invoice id.</param>
+    /// <param name="name">The pull payment name, which carries the host's refund id.</param>
+    /// <param name="amountMinor">The amount in minor units of <paramref name="currency"/>; positive.</param>
+    /// <param name="currency">The currency of the amount.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The pull payment.</returns>
+    /// <remarks>Fails with the typed exception above when BTCPay refuses the call or cannot be reached.</remarks>
+    Task<BtcPayPullPayment> RefundInvoiceAsync(
+        string invoiceId, string name, long amountMinor, BtcPayCurrency currency, CancellationToken ct);
+
+    /// <summary>
+    /// Lists every pull payment of the store, archived ones included.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The pull payments.</returns>
+    /// <remarks>
+    /// Fails with the typed exception above when BTCPay refuses the call or cannot be reached. The Greenfield list has no
+    /// paging or filter and the id of a refund's pull payment is unknown before it is created, so the whole list is the
+    /// only way to find an earlier attempt; a list longer than the answer limit fails instead of being cut short, so a
+    /// refund is never created twice on a partial view.
+    /// </remarks>
+    Task<IReadOnlyList<BtcPayPullPayment>> FindPullPaymentsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Reads a pull payment.
+    /// </summary>
+    /// <param name="pullPaymentId">The pull payment id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The pull payment.</returns>
+    /// <remarks>Fails with the typed exception above when BTCPay refuses the call or cannot be reached.</remarks>
+    Task<BtcPayPullPayment> GetPullPaymentAsync(string pullPaymentId, CancellationToken ct);
+
+    /// <summary>
+    /// Reads every payout of a pull payment, cancelled ones included.
+    /// </summary>
+    /// <param name="pullPaymentId">The pull payment id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The payouts.</returns>
+    /// <remarks>Fails with the typed exception above when BTCPay refuses the call or cannot be reached.</remarks>
+    Task<IReadOnlyList<BtcPayPayout>> GetPayoutsAsync(string pullPaymentId, CancellationToken ct);
 }

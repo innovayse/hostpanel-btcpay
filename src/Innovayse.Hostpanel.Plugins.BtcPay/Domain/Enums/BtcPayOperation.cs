@@ -30,4 +30,24 @@ internal enum BtcPayOperation
     /// Listing the payment methods the store has enabled.
     /// </summary>
     GetPaymentMethods = 5,
+
+    /// <summary>
+    /// Refunding an invoice, which creates a pull payment the payee claims.
+    /// </summary>
+    RefundInvoice = 6,
+
+    /// <summary>
+    /// Listing the pull payments of the store, to find the one a refund already created.
+    /// </summary>
+    FindPullPayments = 7,
+
+    /// <summary>
+    /// Reading a pull payment.
+    /// </summary>
+    GetPullPayment = 8,
+
+    /// <summary>
+    /// Reading the payouts of a pull payment.
+    /// </summary>
+    GetPayouts = 9,
 }

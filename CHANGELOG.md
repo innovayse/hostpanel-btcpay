@@ -4,6 +4,20 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-02
+
+A minor release; `minHostVersion` is now 0.12.0 and the SDK moves from 3.11.0 to 3.19.0.
+
+### Added
+
+- Refunds (#1093). The gateway implements `IPaymentRefundStatePlugin` of SDK 3.19.0. `StartRefundAsync` creates a pull payment through `POST /api/v1/stores/{storeId}/invoices/{invoiceId}/refund` (`refundVariant` `Custom`, the exact refunded amount in the configured currency) and answers it as pending, with the pull payment's claim page when that page is an `https` page on the configured server. The pull payment is named `Refund <refund id>` after the host's stable refund id, and the store's pull payments are searched for that name first, so a retry of the same refund id never creates a second one. `GetRefundStateAsync` reads the pull payment and its payouts: completed once the completed payouts in the refund currency cover the amount, failed once the pull payment is archived with nothing paid and no payout open, pending otherwise. A pull payment archived after a partial payout stays pending and logs a warning, because the host cannot record part of a refund.
+
+### Changed
+
+- The plugin is built on `Hostpanel.Sdk` 3.19.0 and `minHostVersion` is 0.12.0, the first host release that ships it.
+- The older `RefundAsync` overloads still refuse with `NotSupportedException`; their message now says that a refund is made only through the refund state capability.
+- The API key needs `btcpay.store.cancreatepullpayments` and `btcpay.store.canmanagepullpayments` for refunds.
+
 ## [1.3.0] - 2026-11-21
 
 A minor release; `minHostVersion` stays 0.8.0 and the SDK stays at 3.11.0. The webhook read request and the name, phone number and country of the payer need a host that supports them; on any other host they do nothing.
