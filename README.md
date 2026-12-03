@@ -11,7 +11,7 @@ accepts; the plugin reports the payment to the host. It uses the Greenfield API 
 separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `btcpay`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.19.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -27,7 +27,7 @@ calls only that address. See "The server address" below for what it accepts and 
 | Start a payment | `GET /api/v1/stores/{storeId}/invoices?orderId=` then `POST /api/v1/stores/{storeId}/invoices` | The store is asked first for the invoices of the order number. An invoice that is still `New` with no additional status, in the configured currency and priced exactly as the payment, is handed to the payer again, so a retry after a timeout leaves no orphan invoice; anything else creates a new one. One invoice for the exact fiat amount of the host invoice, in the configured currency, with the order number, the description and the payer's e-mail address (when the host knows one) as metadata, the host's return address as the redirect, the payer's language (two letters) as the checkout language and the optional checkout settings below. The payer is sent to `checkoutLink`, which must be `https`, carry no credentials, be on the configured server and name the invoice just created, or the payment is refused with an error saying the checkout link does not open the invoice. |
 | Read the status | `GET /api/v1/stores/{storeId}/invoices/{invoiceId}` | See "Settlement". A truly unknown invoice (404 with the `invoice-not-found` code) is declined; every other failure is raised so the host asks again. |
 | Webhook | `POST` to the callback route `/webhook` of the plugin, from your BTCPay Server | Optional, see "Webhook". It only asks the host to read the invoice sooner. Needs a host that offers `IPluginHostPaymentApi`. |
-| Refund | none | Not supported, see "Refunds". |
+| Refund | `POST /api/v1/stores/{storeId}/invoices/{invoiceId}/refund` and the pull payment reads | A pull payment the payer claims; pending until paid out, see "Refunds". Needs a host with SDK 3.19.0. |
 | Test Connection | `GET /api/v1/api-keys/current`, `GET /api/v1/stores/{storeId}/payment-methods?onlyEnabled=true` | See "Test Connection". |
 
 Amounts: the invoice carries the fiat price as BTCPay's decimal text (`10.50` for 10.50 US dollars, `1500` for 1500 yen). The
@@ -124,15 +124,30 @@ reads, so the warning stays in the log for as long as the invoice stays in that 
 
 ## Refunds
 
-Refunds are not made by this plugin. A BTCPay refund is a **pull payment** that the payer claims in their own wallet, so
-it is not a refund that is done when the API call returns, and the host would record it as done. `RefundAsync`
-returns a task that fails with `NotSupportedException` and calls nothing, so the host can never record a refund
-that did not happen. Create the refund in BTCPay Server, then record it in the panel.
+A BTCPay refund is a **pull payment**: the payer claims it in their own wallet, later. The plugin therefore implements the
+SDK's refund state capability (`IPaymentRefundStatePlugin`, SDK 3.19.0) and answers a refund as **pending** until it is paid out.
+A host that has the capability holds the amount as reserved, shows the claim page, and asks the plugin again until the refund
+is completed or failed; only then is it recorded on the invoice.
 
-BTCPay Server can create the pull payment through `POST /api/v1/stores/{storeId}/invoices/{invoiceId}/refund`. The plugin does not call it
-because the SDK has no refund result that is pending until the payer has claimed the money, and no way for a plugin to declare
-that it makes no refunds. The route is the store scoped one of the Greenfield API and has not been verified against a real
-server. A refund can be built on that call once the SDK gives a pending refund result with a claim link.
+| Step | BTCPay Greenfield API | Notes |
+|---|---|---|
+| Find an earlier attempt | `GET /api/v1/stores/{storeId}/pull-payments?includeArchived=true` | The Greenfield refund call has no idempotency key, so the pull payment is named `Refund <refund id>` after the host's stable refund id, and a retry of the same refund id finds it here instead of creating a second one. |
+| Create the refund | `POST /api/v1/stores/{storeId}/invoices/{invoiceId}/refund` | `refundVariant` `Custom` with `customAmount` (the exact refunded amount as decimal text) and `customCurrency` (the configured currency), so a partial refund and a full one are the same call. The store-scoped route makes BTCPay refuse an invoice that is not the configured store's. The answer is pending, with the pull payment's `viewLink` as the claim page. |
+| Read where it stands | `GET /api/v1/pull-payments/{pullPaymentId}`, `GET /api/v1/pull-payments/{pullPaymentId}/payouts?includeCancelled=true` | The pull payment must carry this refund's name. **Completed** once the `Completed` payouts in the refund currency add up to the refunded amount; **failed** once the pull payment is archived with nothing paid and no payout open; **pending** otherwise. |
+
+The claim page is passed on only when it is an `https` page on the configured server, with no credentials in it; otherwise the
+refund is pending without a link. A pull payment archived after only a part of it was paid out stays pending and a warning is
+logged on every read, because the host cannot record part of a refund: settle the rest in BTCPay Server and record it in the
+panel.
+
+The API key needs the store permissions `btcpay.store.cancreatepullpayments` (create the refund) and
+`btcpay.store.canmanagepullpayments` (list the store's pull payments). The pull payment and payout reads are public routes. A
+store with so many pull payments that the list is longer than the 256 KiB answer limit cannot be searched, so the refund fails and
+the host keeps it for a retry; nothing is created twice.
+
+The older `RefundAsync` overloads still refuse with `NotSupportedException`: a refund that is not done when the call returns can
+only be made through the refund state capability. The routes were checked against the Greenfield API reference, not against a
+real server.
 
 ## Not implemented
 
@@ -141,7 +156,6 @@ server. A refund can be built on that call once the SDK gives a pending refund r
   read and the mark the payer can still pay, so the call could invalidate an invoice that is being paid. The status route is also
   not verified against a real server. An unpaid invoice needs no call: it
   expires on the server by itself, after `expiration_minutes` or the store's own setting.
-- **Refunds**: see "Refunds".
 
 ## Webhook
 
